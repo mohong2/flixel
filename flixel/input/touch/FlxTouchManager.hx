@@ -183,6 +183,8 @@ class FlxTouchManager implements IFlxInputManager
 		{
 			touch = recycle(Std.int(FlashEvent.stageX), Std.int(FlashEvent.stageY), FlashEvent.touchPointID);
 		}
+		// Set on both paths: a recycled FlxTouch must not keep the previous touch's stamp.
+		touch.inputTimestampNs = FlashEvent.inputTimestampNs;
 		touch.input.press();
 	}
 

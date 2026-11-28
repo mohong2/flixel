@@ -34,6 +34,13 @@ class FlxTouch extends FlxPointer implements IFlxDestroyable implements IFlxInpu
 	public var justPressedPosition(default, null) = FlxPoint.get();
 	public var justPressedTimeInTicks(default, null):Int = -1;
 
+	/**
+		Nanosecond stamp of the touch-begin event itself, copied from
+		`openfl.events.TouchEvent.inputTimestampNs` (the `lime.system.System.getTimer`
+		clock). 0 means the backend has no timestamp for this touch.
+	**/
+	public var inputTimestampNs:Float = 0;
+
 	public function destroy():Void
 	{
 		input = null;
