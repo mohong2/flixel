@@ -390,12 +390,22 @@ class FlxAtlasFrames extends FlxFramesCollection
 	public static function findFrame(graphic:FlxGraphic, ?border:FlxPoint):FlxAtlasFrames
 	{
 		if (border == null)
-			border = FlxPoint.weak();
+			return findFrameWithBorder(graphic, 0, 0);
 
-		var atlasFrames:Array<FlxAtlasFrames> = cast graphic.getFramesCollections(FlxFrameCollectionType.ATLAS);
+		final result = findFrameWithBorder(graphic, Std.int(border.x), Std.int(border.y));
+		border.putWeak();
+		return result;
+	}
+
+	/**
+	 * Returns the `FlxAtlasFrames` of the specified `FlxGraphic` with the specified border size.
+	 */
+	static function findFrameWithBorder(graphic:FlxGraphic, borderX:Int, borderY:Int):FlxAtlasFrames
+	{
+		final atlasFrames:Array<FlxAtlasFrames> = cast graphic.getFramesCollections(FlxFrameCollectionType.ATLAS);
 
 		for (atlas in atlasFrames)
-			if (atlas.border.equals(border))
+			if (Std.int(atlas.border.x) == borderX && Std.int(atlas.border.y) == borderY)
 				return atlas;
 
 		return null;
