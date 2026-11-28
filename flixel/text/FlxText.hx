@@ -276,6 +276,7 @@ class FlxText extends FlxSprite
 	var _dirtyRect:Rectangle = new Rectangle();
 
 
+
 	#if flash
 	/**
 	 * Helper to draw line by line used at `drawTextFieldTo()`.
@@ -981,6 +982,11 @@ class FlxText extends FlxSprite
 		}
 
 
+		// Optional stage timers (FlxTextProf), driven by TextBenchState. When the flag is off
+		// this is one static read per rebuild plus one test per stage.
+		var profT0:Float = FlxTextProf.on ? FlxTextProf.now() : 0;
+		var profT:Float = profT0;
+
 		var oldWidth:Int = 0;
 		var oldHeight:Int = VERTICAL_GUTTER;
 
@@ -1007,9 +1013,15 @@ class FlxText extends FlxSprite
 			oldHeight = graphic.height;
 		}
 
+		if (FlxTextProf.on) profT = FlxTextProf.now();
 		var newWidth:Float = textField.width;
 		// Account for gutter
 		var newHeight:Float = textField.textHeight + VERTICAL_GUTTER;
+		if (FlxTextProf.on)
+		{
+			FlxTextProf.layout += FlxTextProf.now() - profT;
+			profT = FlxTextProf.now();
+		}
 
 
 		// prevent text height from shrinking on flash if text == ""
@@ -1063,6 +1075,13 @@ class FlxText extends FlxSprite
 				_borderPixels = graphic.bitmap.clone();
 		}
 
+		if (FlxTextProf.on && realloc)
+		{
+			FlxTextProf.alloc += FlxTextProf.now() - profT;
+			FlxTextProf.reallocs++;
+			profT = FlxTextProf.now();
+		}
+
 		// C-2: the rectangle that actually has to be repainted (null = the whole bitmap)
 		var dirty:Rectangle = computeDirtyRect(migrated ? false : realloc, pixelWidth, pixelHeight);
 
@@ -1079,19 +1098,38 @@ class FlxText extends FlxSprite
 		}
 		else
 		{
-			// Incremental rebuild: only the changed run is cleared, everything else keeps its pixels
-			// (and is not drawn over again, which is why the draws below are clipped to the same box).
+			// Only the repainted box is cleared, everything else keeps its pixels (and is not drawn
+			// over again, which is why the draws below are clipped to the same box).
 			graphic.bitmap.fillRect(dirty, FlxColor.TRANSPARENT);
 			if (_hasBorderAlpha)
-				_borderPixels.fillRect(dirty, FlxColor.TRANSPARENT);
+			{
+				// the transparent-border path keeps its border in a separate bitmap; it only has
+				// one once it has been rebuilt at least once
+				if (_borderPixels == null)
+					_borderPixels = new BitmapData(frameWidth, frameHeight, true);
+				else
+					_borderPixels.fillRect(dirty, FlxColor.TRANSPARENT);
+			}
 		}
 
+
+		if (FlxTextProf.on)
+		{
+			FlxTextProf.clear += FlxTextProf.now() - profT;
+			profT = FlxTextProf.now();
+		}
 
 		if (textField != null && textField.text != null && textField.text.length > 0)
 		{
 			renderText(dirty);
 		}
 
+		if (FlxTextProf.on)
+		{
+			FlxTextProf.render += FlxTextProf.now() - profT;
+			FlxTextProf.total += FlxTextProf.now() - profT0;
+			FlxTextProf.rebuilds++;
+		}
 
 		_regen = false;
 		resetFrame();
@@ -1665,9 +1703,18 @@ class FlxText extends FlxSprite
 		copyTextFormat(_defaultFormat, _formatAdjusted);
 
 		var s:Float = _textRenderScale;
+		var profT:Float = FlxTextProf.on ? FlxTextProf.now() : 0;
 		if (borderStyle == NONE || _hasBorderAlpha)
 		{
-			renderTextHistorical();
+			if (FlxTextProf.on)
+			{
+				renderTextHistorical();
+				FlxTextProf.raster += FlxTextProf.now() - profT;
+			}
+			else
+			{
+				renderTextHistorical();
+			}
 			return;
 		}
 
@@ -1685,8 +1732,8 @@ class FlxText extends FlxSprite
 		else if (alignment == FlxTextAlign.RIGHT)
 			ox = textField.width - tw;
 		var pad:Int = TEXT_PAD;
-		var bx:Int = Std.int(Math.floor(ox * s)) - pad;
 		var by:Int = -pad;
+		var bx:Int = Std.int(Math.floor(ox * s)) - pad;
 		var bw:Int = Std.int(Math.ceil(tw * s)) + pad * 2;
 		var bh:Int = Std.int(Math.ceil(th * s)) + pad * 2;
 		if (bw < 1)
@@ -1716,13 +1763,20 @@ class FlxText extends FlxSprite
 			_matrix.d = s;
 			_matrix.tx = -bx;
 			_matrix.ty = -by;
+			if (FlxTextProf.on) profT = FlxTextProf.now();
 			cache.draw(textField, _matrix);
+			if (FlxTextProf.on)
+			{
+				FlxTextProf.raster += FlxTextProf.now() - profT;
+				profT = FlxTextProf.now();
+			}
 
 			FlxTextStamp.begin(bd, cache, clip);
 			FlxTextStamp.border(borderOffsetsFor(s), bx, by);
 
 			FlxTextStamp.fill(fillColor, bx, by);
 			FlxTextStamp.end();
+			if (FlxTextProf.on) FlxTextProf.stamp += FlxTextProf.now() - profT;
 			return;
 		}
 
@@ -1734,6 +1788,11 @@ class FlxText extends FlxSprite
 		_matrix.tx = -bx;
 		_matrix.ty = -by;
 		cache.draw(textField, _matrix);
+		if (FlxTextProf.on)
+		{
+			FlxTextProf.raster += FlxTextProf.now() - profT;
+			profT = FlxTextProf.now();
+		}
 
 		// 2) the border itself: plain bitmap blits at the offsets the old loop used
 		var offsets:Array<Float> = borderOffsetsFor(s);
@@ -1757,6 +1816,7 @@ class FlxText extends FlxSprite
 		if (borderStyle == SHADOW)
 			m.translate(-shadowOffset.x * borderSize, -shadowOffset.y * borderSize);
 		drawTextFieldTo(bd, clip);
+		if (FlxTextProf.on) FlxTextProf.stamp += FlxTextProf.now() - profT;
 	}
 
 	/** The pre-existing render pass, kept for transparent borders and as the benchmark baseline. */
