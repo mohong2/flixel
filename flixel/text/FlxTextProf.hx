@@ -37,6 +37,8 @@ class FlxTextProf
 	public static var rebuilds:Int = 0;
 	/** Rebuilds that had to allocate: what an auto-sized text pays when its width changes. */
 	public static var reallocs:Int = 0;
+	/** `set_text()` calls the content guard turned into a no-op: the work that was avoided. */
+	public static var skips:Int = 0;
 
 	public static inline function now():Float
 	{
@@ -59,5 +61,77 @@ class FlxTextProf
 		stamp = 0;
 		rebuilds = 0;
 		reallocs = 0;
+		skips = 0;
+	}
+
+	// --- in-game capture (SEIUN_TEXT_PROF=1) ------------------------------------------------
+	public static var ready:Bool = false;
+	static var _out:haxe.io.Output = null;
+	static var _start:Float = 0;
+	static var _tTotal:Float = 0;
+	static var _tLayout:Float = 0;
+	static var _tAlloc:Float = 0;
+	static var _tClear:Float = 0;
+	static var _tRender:Float = 0;
+	static var _tRaster:Float = 0;
+	static var _tStamp:Float = 0;
+
+	/**
+	 * Turns the profiler on for a normal run when `SEIUN_TEXT_PROF=1` and appends one CSV line per
+	 * rebuild to `SEIUN_TEXT_PROF_LOG` (default `textprof.csv`). Those lines are the only way to see
+	 * what the real game - as opposed to TextBenchState - asks of this pipeline: which text, how often,
+	 * and which stage of it.
+	 */
+	public static function tryInit():Void
+	{
+		if (ready) return;
+		ready = true;
+
+		var env:String = null;
+		try env = Sys.getEnv('SEIUN_TEXT_PROF') catch (e:Dynamic) {}
+		if (env != '1') return;
+
+		on = true;
+		_start = now();
+		var path:String = null;
+		try path = Sys.getEnv('SEIUN_TEXT_PROF_LOG') catch (e:Dynamic) {}
+		if (path == null || path.length == 0) path = 'textprof.csv';
+		try
+		{
+			_out = sys.io.File.append(path, false);
+			_out.writeString('t,total,layout,alloc,clear,render,raster,stamp,chars,text\n');
+			_out.flush();
+		}
+		catch (e:Dynamic)
+		{
+			_out = null;
+		}
+	}
+
+	static inline function fmt(v:Float):String
+		return Std.string(Math.round(v * 1000) / 1000);
+
+	/** Snapshots the accumulators so `endRebuild()` can log this rebuild's own stage times. */
+	public static function beginRebuild():Void
+	{
+		_tTotal = total;
+		_tLayout = layout;
+		_tAlloc = alloc;
+		_tClear = clear;
+		_tRender = render;
+		_tRaster = raster;
+		_tStamp = stamp;
+	}
+
+	public static function endRebuild(chars:Int, text:String):Void
+	{
+		if (_out == null) return;
+		var txt:String = (text == null) ? '' : text;
+		if (txt.length > 48) txt = txt.substr(0, 48);
+		txt = txt.split('\n').join(' ').split(',').join('|').split('"').join('\'');
+		_out.writeString(fmt(now() - _start) + ',' + fmt(total - _tTotal) + ',' + fmt(layout - _tLayout) + ','
+			+ fmt(alloc - _tAlloc) + ',' + fmt(clear - _tClear) + ',' + fmt(render - _tRender) + ','
+			+ fmt(raster - _tRaster) + ',' + fmt(stamp - _tStamp) + ',' + chars + ',' + txt + '\n');
+		_out.flush();
 	}
 }

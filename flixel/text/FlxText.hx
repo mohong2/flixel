@@ -701,6 +701,9 @@ class FlxText extends FlxSprite
 
 	function set_text(Text:String):String
 	{
+		if (!FlxTextProf.ready)
+			FlxTextProf.tryInit();
+
 		// HUD code writes the same string over and over (the timer line is rewritten every
 		// frame but only changes once a second, the side counters are written whether they moved
 		// or not). Handing that to the TextField would mark it dirty and make the next layout
@@ -708,7 +711,11 @@ class FlxText extends FlxSprite
 		// it. The comparison is against both the cached value and the field, so it still takes
 		// the slow path when someone poked `textField.text` directly.
 		if (textField != null && Text == text && textField.text == Text)
+		{
+			if (FlxTextProf.on)
+				FlxTextProf.skips++;
 			return Text;
+		}
 
 		text = Text;
 		if (textField != null)
@@ -986,6 +993,8 @@ class FlxText extends FlxSprite
 		// this is one static read per rebuild plus one test per stage.
 		var profT0:Float = FlxTextProf.on ? FlxTextProf.now() : 0;
 		var profT:Float = profT0;
+		if (FlxTextProf.on)
+			FlxTextProf.beginRebuild();
 
 		var oldWidth:Int = 0;
 		var oldHeight:Int = VERTICAL_GUTTER;
@@ -1129,6 +1138,7 @@ class FlxText extends FlxSprite
 			FlxTextProf.render += FlxTextProf.now() - profT;
 			FlxTextProf.total += FlxTextProf.now() - profT0;
 			FlxTextProf.rebuilds++;
+			FlxTextProf.endRebuild(text == null ? 0 : text.length, text);
 		}
 
 		_regen = false;
