@@ -700,6 +700,15 @@ class FlxText extends FlxSprite
 
 	function set_text(Text:String):String
 	{
+		// HUD code writes the same string over and over (the timer line is rewritten every
+		// frame but only changes once a second, the side counters are written whether they moved
+		// or not). Handing that to the TextField would mark it dirty and make the next layout
+		// re-shape the whole line for a bitmap that cannot change, so bail out before touching
+		// it. The comparison is against both the cached value and the field, so it still takes
+		// the slow path when someone poked `textField.text` directly.
+		if (textField != null && Text == text && textField.text == Text)
+			return Text;
+
 		text = Text;
 		if (textField != null)
 		{
@@ -959,7 +968,12 @@ class FlxText extends FlxSprite
 		// already there. flixel and the game both set `_regen` for inputs they re-apply
 		// unchanged (a repeated `setFormat`, a `fieldWidth` write, a render-scale re-read), which
 		// is why "no regen" cannot be the criterion for packing static text and this is.
-		if (_rasterSig != null && _rasterSig == contentSignature())
+		//
+		// The signature is kept for rememberRaster() at the end of the rebuild: the inputs it is
+		// built from (default format, format ranges, field metrics, render scale) are exactly the
+		// ones renderText() must not change, so hashing them twice per rebuild is wasted work.
+		var sig:String = contentSignature();
+		if (_rasterSig != null && _rasterSig == sig)
 		{
 			_regen = false;
 			considerPageStamp();
@@ -1081,7 +1095,7 @@ class FlxText extends FlxSprite
 
 		_regen = false;
 		resetFrame();
-		rememberRaster();
+		rememberRaster(sig);
 
 	}
 
@@ -1427,8 +1441,12 @@ class FlxText extends FlxSprite
 		_borderPixels = FlxDestroyUtil.dispose(_borderPixels);
 	}
 
-	/** Records what the bitmap now shows, so the next rebuild can tell what it may keep. */
-	function rememberRaster():Void
+	/**
+	 * Records what the bitmap now shows, so the next rebuild can tell what it may keep.
+	 * `sig` is the content signature the rebuild was started with, when the caller already
+	 * computed it (see regenGraphic()); null recomputes it.
+	 */
+	function rememberRaster(?sig:String):Void
 	{
 		var f:TextFormat = _defaultFormat;
 		_rasterText = textField.text;
@@ -1446,7 +1464,7 @@ class FlxText extends FlxSprite
 		_rasterBorderStyle = borderStyle;
 		_rasterAlignment = alignment;
 		_rasterFieldW = textField.width;
-		_rasterSig = contentSignature();
+		_rasterSig = (sig != null) ? sig : contentSignature();
 		_rasterAt = uptimeMs();
 	}
 
