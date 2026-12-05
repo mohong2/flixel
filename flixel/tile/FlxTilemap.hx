@@ -529,6 +529,15 @@ class FlxTilemap extends FlxBaseTilemap<FlxTile>
 		if (graphic == null)
 			return;
 
+		// `prepareForRender()` has no caller in this tree, so the deferred buffer refresh
+		// marked by onGameResized()/onCameraChanged() has to happen here (as in 4.11.0),
+		// otherwise resized windows and new cameras keep drawing into stale buffers.
+		if (_checkBufferChanges)
+		{
+			refreshBuffers();
+			_checkBufferChanges = false;
+		}
+
 		var camera:FlxCamera;
 		var buffer:FlxTilemapBuffer;
 		var l:Int = cameras.length;

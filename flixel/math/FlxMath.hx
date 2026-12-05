@@ -461,13 +461,15 @@ class FlxMath
 	 */
 	public static function getDecimals(n:Float):Int
 	{
-		var count = 0;
-		while (count < 10 && n != Math.floor(n))
+		var helperArray:Array<String> = Std.string(n).split(".");
+		var decimals:Int = 0;
+
+		if (helperArray.length > 1)
 		{
-			n *= 10;
-			count++;
+			decimals = helperArray[1].length;
 		}
-		return count;
+
+		return decimals;
 	}
 
 	public static inline function equal(aValueA:Float, aValueB:Float, aDiff:Float = EPSILON):Bool

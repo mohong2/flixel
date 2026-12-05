@@ -251,7 +251,12 @@ class CameraFrontEnd
 			}
 			else
 			{
-				camera.fill(camera.bgColor.to24Bit(), camera.useBgAlphaBlending, camera.bgColor.alphaFloat);
+				// A fully transparent background fill records a full-screen quad that
+				// rasterizes nothing (FNF's camHUD/camOther set bgColor.alpha = 0). Skipping it
+				// only costs one bounds rescan on the first batch of the frame, which openfl
+				// already does when the canvas has no bounds yet.
+				if (camera.bgColor.alphaFloat > 0)
+					camera.fill(camera.bgColor.to24Bit(), camera.useBgAlphaBlending, camera.bgColor.alphaFloat);
 			}
 		}
 	}

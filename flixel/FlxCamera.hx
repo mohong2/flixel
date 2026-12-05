@@ -298,9 +298,6 @@ class FlxCamera extends FlxBasic
 	 * Used to force the camera to look ahead of the target.
 	 */
 	public var followLead(default, null):FlxPoint = FlxPoint.get();
-	var _targetIsSprite:Bool = false;
-	var _dzRight:Float = 0;
-	var _dzBottom:Float = 0;
 
 	/**
 	 * Enables or disables the filters set via `setFilters()`.
@@ -417,6 +414,12 @@ class FlxCamera extends FlxBasic
 	 * Internal, the filters array to be applied to the camera.
 	 */
 	public var filters:Null<Array<BitmapFilter>> = null;
+
+	/**
+	 * Array reference last pushed to `flashSprite.filters`. OpenFL's setter clones every
+	 * filter and marks the whole display list render-dirty, so it must only run on change.
+	 **/
+	var _appliedFilters:Null<Array<BitmapFilter>> = null;
 
 	/**
 	 * Camera's initial zoom value. Used for camera's scale handling.
@@ -759,6 +762,30 @@ class FlxCamera extends FlxBasic
 		}
 	}
 
+	/**
+	 * Fast path used by `FlxSprite.draw()`: submits one unrotated/unscaled quad at a screen
+	 * position without the `copyPixels()` indirection (virtual call + property reads).
+	 *
+	 * Equivalent to `copyPixels(frame, null, null, destPoint, transform, blend, smoothing)`
+	 * for a frame with a zero offset, which is exactly the fast path's precondition.
+	 */
+	@:noCompletion
+	public inline function submitQuadAt(frame:FlxFrame, x:Float, y:Float, ?transform:ColorTransform, ?blend:BlendMode, smoothing:Bool = false):Void
+	{
+		var isColored:Bool = (transform != null && transform.hasRGBMultipliers());
+		var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
+
+		#if !FLX_RENDER_TRIANGLE
+		var drawItem = startQuadBatch(frame.parent, isColored, hasColorOffsets, blend, smoothing, null);
+		#else
+		var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
+		#end
+
+		_helperMatrix.identity();
+		_helperMatrix.translate(x + frame.offset.x, y + frame.offset.y);
+		drawItem.addQuad(frame, _helperMatrix, transform);
+	}
+
 	public function drawTriangles(graphic:FlxGraphic, vertices:DrawData<Float>, indices:DrawData<Int>, uvtData:DrawData<Float>, ?colors:DrawData<Int>,
 			?position:FlxPoint, ?blend:BlendMode, repeat:Bool = false, smoothing:Bool = false):Void
 	{
@@ -1068,7 +1095,15 @@ class FlxCamera extends FlxBasic
 		if (flashSprite == null)
 			return;
 
-		flashSprite.filters = filtersEnabled ? filters : null;
+		// OpenFL's filters setter clones each filter and marks the display list render-dirty;
+		// assigning the same array every frame is pure waste (it is a per-frame allocation +
+		// full-tree dirty flag when filters are used). Only write on an actual change.
+		var desiredFilters:Null<Array<BitmapFilter>> = filtersEnabled ? filters : null;
+		if (desiredFilters != _appliedFilters)
+		{
+			_appliedFilters = desiredFilters;
+			flashSprite.filters = desiredFilters;
+		}
 
 		updateFlashSpritePosition();
 		updateShake(elapsed);
@@ -1140,7 +1175,7 @@ class FlxCamera extends FlxBasic
 				{
 					_scrollTarget.x = edge;
 				}
-				edge = targetX + target.width - _dzRight;
+				edge = targetX + target.width - deadzone.x - deadzone.width;
 				if (_scrollTarget.x < edge)
 				{
 					_scrollTarget.x = edge;
@@ -1151,15 +1186,21 @@ class FlxCamera extends FlxBasic
 				{
 					_scrollTarget.y = edge;
 				}
-				edge = targetY + target.height - _dzBottom;
+				edge = targetY + target.height - deadzone.y - deadzone.height;
 				if (_scrollTarget.y < edge)
 				{
 					_scrollTarget.y = edge;
 				}
 			}
 
-			if (_targetIsSprite)
+			if ((target is FlxSprite))
 			{
+				// Lazily created here: `follow()` can be bypassed by assigning `target`
+				// directly, and a null `_lastTargetPosition` used to crash that path.
+				if (_lastTargetPosition == null)
+				{
+					_lastTargetPosition = FlxPoint.get(target.x, target.y);
+				}
 				_scrollTarget.x += (target.x - _lastTargetPosition.x) * followLead.x;
 				_scrollTarget.y += (target.y - _lastTargetPosition.y) * followLead.y;
 				_lastTargetPosition.x = target.x;
@@ -1358,7 +1399,6 @@ class FlxCamera extends FlxBasic
 		style = Style;
 		target = Target;
 		followLerp = Lerp;
-		_targetIsSprite = (Target != null && Std.isOfType(Target, FlxSprite));
 		var helper:Float;
 		var w:Float = 0;
 		var h:Float = 0;
@@ -1394,13 +1434,6 @@ class FlxCamera extends FlxBasic
 				deadzone = null;
 		}
 
-		if (deadzone != null)
-		{
-			_dzRight = deadzone.x + deadzone.width;
-			_dzBottom = deadzone.y + deadzone.height;
-			if (_lastTargetPosition == null && target != null)
-				_lastTargetPosition = FlxPoint.get(target.x, target.y);
-		}
 	}
 
 	/**
@@ -1585,33 +1618,37 @@ class FlxCamera extends FlxBasic
 	@:allow(flixel.system.frontEnds.CameraFrontEnd)
 	function drawFX():Void
 	{
+		var alphaComponent:Float;
+
 		// Draw the "flash" special effect onto the buffer
 		if (_fxFlashAlpha > 0.0)
 		{
+			alphaComponent = _fxFlashColor.alpha;
+
 			if (FlxG.renderBlit)
 			{
-				var color = _fxFlashColor;
-				color.alphaFloat *= _fxFlashAlpha;
-				fill(color);
+				fill((Std.int(((alphaComponent <= 0) ? 0xff : alphaComponent) * _fxFlashAlpha) << 24) + (_fxFlashColor & 0x00ffffff));
 			}
 			else
 			{
-				fill((_fxFlashColor & 0x00ffffff), true, _fxFlashColor.alphaFloat * _fxFlashAlpha, canvas.graphics);
+				// alpha = 0 means "no alpha supplied" in the 0xRRGGBB form used by Lua/HScript
+				// mods; treating it as opaque matches 4.11.0 (see official drawFX).
+				fill((_fxFlashColor & 0x00ffffff), true, ((alphaComponent <= 0) ? 0xff : alphaComponent) * _fxFlashAlpha / 255, canvas.graphics);
 			}
 		}
 
 		// Draw the "fade" special effect onto the buffer
 		if (_fxFadeAlpha > 0.0)
 		{
+			alphaComponent = _fxFadeColor.alpha;
+
 			if (FlxG.renderBlit)
 			{
-				var color = _fxFadeColor;
-				color.alphaFloat *= _fxFadeAlpha;
-				fill(color);
+				fill((Std.int(((alphaComponent <= 0) ? 0xff : alphaComponent) * _fxFadeAlpha) << 24) + (_fxFadeColor & 0x00ffffff));
 			}
 			else
 			{
-				fill((_fxFadeColor & 0x00ffffff), true, _fxFadeColor.alphaFloat * _fxFadeAlpha, canvas.graphics);
+				fill((_fxFadeColor & 0x00ffffff), true, ((alphaComponent <= 0) ? 0xff : alphaComponent) * _fxFadeAlpha / 255, canvas.graphics);
 			}
 		}
 	}

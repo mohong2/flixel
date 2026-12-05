@@ -68,6 +68,11 @@ class FlxDrawTrianglesItem extends FlxDrawBaseItem<FlxDrawTrianglesItem>
 	override public function reset():Void
 	{
 		super.reset();
+		vertices.splice(0, vertices.length);
+		indices.splice(0, indices.length);
+		uvtData.splice(0, uvtData.length);
+		colors.splice(0, colors.length);
+
 		verticesPosition = 0;
 		indicesPosition = 0;
 		colorsPosition = 0;

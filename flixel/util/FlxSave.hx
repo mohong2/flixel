@@ -94,16 +94,23 @@ class FlxSave implements IFlxDestroyable
 	/**
 	 * Read the save file back after writing it and repair it when the contents do not
 	 * match. Costs one file read per flush.
+	 *
+	 * Off by default: the read-back adds a synchronous I/O per flush (measured as a
+	 * visible hitch when saving during gameplay) and the snapshot rotation already
+	 * bounds the damage of a torn write. Turn it on for one-off migrations/tests.
 	 * @since 4.11.0
 	 */
-	public var verifyWrites:Bool = true;
+	public var verifyWrites:Bool = false;
 
 	/**
 	 * When a snapshot cannot be created, refuse to overwrite the existing save file.
 	 * This trades "the last few minutes of progress" for "the previous save stays intact".
+	 *
+	 * Off by default: a full/read-only disk must not silently swallow progress; the
+	 * caller sees the failed flush result instead.
 	 * @since 4.11.0
 	 */
-	public var abortWhenBackupFails:Bool = true;
+	public var abortWhenBackupFails:Bool = false;
 
 	/**
 	 * The local shared object itself.

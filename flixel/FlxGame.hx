@@ -292,21 +292,19 @@ class FlxGame extends Sprite
 	 * Recomputes `_maxAccumulation`, the catch-up cap for the accumulator.
 	 * Called whenever a framerate or the update/draw mode changes.
 	 *
-	 * Both modes use the same policy: two draw frames of catch-up with a 100ms
-	 * floor. The floor is what matters, because the cap trades "catch up after a
-	 * hitch" against "run a burst of logic steps in one frame", and a cap below
-	 * the real tick interval is silently clamped every tick, which makes the logic
-	 * clock run slower than real time.
-	 *
-	 * Separate mode previously used `max(2000 / updateFramerate, 250)`, which
-	 * allowed up to fifteen logic steps inside a single `ENTER_FRAME` after a
-	 * hitch. Reusing the combined-mode policy gives both modes one documented
-	 * catch-up behaviour and cannot starve the logic clock.
+	 * Uses the official 4.11.0 policy: at most two draw frames of catch-up,
+	 * clamped up to one logic step so the accumulator can always reach the
+	 * next tick. A larger cap turns a single hitch into a burst of logic steps
+	 * inside one `ENTER_FRAME` (the old 100ms floor meant ~14 steps at 144
+	 * logic fps), which compounds into a spiral of death on rhythm charts.
 	 */
 	@:allow(flixel.FlxG)
 	function updateMaxAccumulation():Void
 	{
-		_maxAccumulation = (FlxG.drawFramerate > 0) ? Math.max(2000 / FlxG.drawFramerate - 1, 100) : 100;
+		// 4.11.0 formula: at most ~two draw frames of catch-up. The old max(..., 100) here
+		// let a single hitch run up to 100ms of logic in ONE frame (~14 steps at 144 logic
+		// fps), which compounds into a spiral of death on rhythm charts.
+		_maxAccumulation = (FlxG.drawFramerate > 0) ? 2000 / FlxG.drawFramerate - 1 : _stepMS;
 
 		if (_maxAccumulation < _stepMS)
 			_maxAccumulation = _stepMS;

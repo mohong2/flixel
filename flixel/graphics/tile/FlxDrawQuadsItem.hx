@@ -160,6 +160,41 @@ class FlxDrawQuadsItem extends FlxDrawBaseItem<FlxDrawQuadsItem>
 		pushTransform(matrix.tx);
 		pushTransform(matrix.ty);
 
+		// The overwhelmingly common case is a null ColorTransform (uncoloured sprite).
+		// Both the alpha and the vertex-colour arrays then keep their "constant" invariant,
+		// so all the per-value bookkeeping below collapses to one branch.
+		if (transform == null)
+		{
+			if (uniformAlpha)
+			{
+				if (quadCount == 0)
+					firstAlpha = 1.0;
+			}
+			else
+			{
+				for (i in 0...VERTICES_PER_QUAD)
+					alphas.push(1.0);
+			}
+
+			if (hasVertexColors)
+			{
+				for (i in 0...VERTICES_PER_QUAD)
+				{
+					colorMultipliers.push(1);
+					colorMultipliers.push(1);
+					colorMultipliers.push(1);
+					colorMultipliers.push(1);
+					colorOffsets.push(0);
+					colorOffsets.push(0);
+					colorOffsets.push(0);
+					colorOffsets.push(0);
+				}
+			}
+
+			quadCount++;
+			return;
+		}
+
 		// --- alpha: constant attribute until the batch actually mixes alphas ---
 		var alphaVal = transform != null ? transform.alphaMultiplier : 1.0;
 

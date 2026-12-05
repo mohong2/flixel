@@ -305,6 +305,11 @@ class FlxBitmapText extends FlxSprite
 
 	override public function draw():Void
 	{
+		// See FlxTilemap.draw(): prepareForRender() is never called in this tree, so the
+		// pending text changes must be flushed here or a text/font/size change shows the
+		// old glyphs (or nothing on the first frame).
+		checkPendingChanges(FlxG.renderTile);
+
 		if (FlxG.renderBlit)
 		{
 			super.draw();

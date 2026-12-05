@@ -652,7 +652,7 @@ class FlxSprite extends FlxObject
 	}
 
 	@:noCompletion
-	function checkEmptyFrame()
+	inline function checkEmptyFrame()
 	{
 		if (_frame == null)
 			loadGraphic("flixel/images/logo/default.png");
@@ -695,8 +695,9 @@ class FlxSprite extends FlxObject
 					if (sx + width > cam.viewOffsetX && sx < cam.viewOffsetWidth
 						&& sy + height > cam.viewOffsetY && sy < cam.viewOffsetHeight)
 					{
-						_flashPoint.setTo(sx, sy);
-						cam.copyPixels(_frame, framePixels, _flashRect, _flashPoint, colorTransform, blend, antialiasing);
+						// One inline quad submission instead of the copyPixels() virtual hop
+						// (matrix identity+translate, colour-classification, batch start, addQuad).
+						cam.submitQuadAt(_frame, sx, sy, colorTransform, blend, antialiasing);
 						#if FLX_DEBUG
 						FlxBasic.visibleCount++;
 						#end

@@ -1,5 +1,7 @@
 package flixel.tweens.misc;
 
+import flixel.FlxObject;
+import flixel.FlxSprite;
 import flixel.tweens.FlxTween;
 
 /**
@@ -57,8 +59,54 @@ class VarTween extends FlxTween
 			super.update(elapsed);
 
 			if (active)
+			{
 				for (info in _propertyInfos)
-					Reflect.setProperty(info.object, info.field, info.startValue + info.range * scale);
+				{
+					var value:Float = info.startValue + info.range * scale;
+
+					// The Lua/HScript tween helpers mostly target x/y/angle/alpha on
+					// FlxSprites. Reflect.setProperty costs a string hash + a __SetField
+					// chain per property per frame, so take a typed path for those.
+					if (info.objType == 2)
+					{
+						var obj:FlxSprite = info.object;
+						switch (info.field)
+						{
+							case "x":
+								obj.x = value;
+							case "y":
+								obj.y = value;
+							case "angle":
+								obj.angle = value;
+							case "alpha":
+								obj.alpha = value;
+							default:
+								Reflect.setProperty(info.object, info.field, value);
+						}
+
+						continue;
+					}
+					else if (info.objType == 1)
+					{
+						var obj:FlxObject = info.object;
+						switch (info.field)
+						{
+							case "x":
+								obj.x = value;
+							case "y":
+								obj.y = value;
+							case "angle":
+								obj.angle = value;
+							default:
+								Reflect.setProperty(info.object, info.field, value);
+						}
+
+						continue;
+					}
+
+					Reflect.setProperty(info.object, info.field, value);
+				}
+			}
 		}
 	}
 
@@ -82,12 +130,7 @@ class VarTween extends FlxTween
 					throw 'The object does not have the property "$component" in "$fieldPath"';
 			}
 
-			_propertyInfos.push({
-				object: target,
-				field: field,
-				startValue: Math.NaN, // gets set after delay
-				range: Reflect.getProperty(_properties, fieldPath)
-			});
+			_propertyInfos.push(new VarTweenProperty(target, field, Math.NaN, Reflect.getProperty(_properties, fieldPath)));
 		}
 	}
 
@@ -130,10 +173,26 @@ class VarTween extends FlxTween
 	}
 }
 
-private typedef VarTweenProperty =
+/**
+ * One tweened property. A concrete class (instead of the anonymous typedef 4.11.0 used)
+ * so hxcpp stores typed fields and objType can be tested once per property per frame.
+ */
+private class VarTweenProperty
 {
-	object:Dynamic,
-	field:String,
-	startValue:Float,
-	range:Float
+	public var object:Dynamic;
+	public var field:String;
+	public var startValue:Float;
+	public var range:Float;
+
+	/** 2 = FlxSprite, 1 = plain FlxObject, 0 = generic Dynamic (typed fast path in update). */
+	public var objType:Int = 0;
+
+	public function new(object:Dynamic, field:String, startValue:Float, range:Float)
+	{
+		this.object = object;
+		this.field = field;
+		this.startValue = startValue;
+		this.range = range;
+		this.objType = Std.isOfType(object, FlxSprite) ? 2 : (Std.isOfType(object, FlxObject) ? 1 : 0);
+	}
 }
