@@ -1,7 +1,7 @@
 package flixel.system;
 
-import flash.events.IEventDispatcher;
 import flash.events.Event;
+import flash.events.IEventDispatcher;
 import flash.media.Sound;
 import flash.media.SoundChannel;
 import flash.media.SoundTransform;
@@ -26,6 +26,23 @@ import openfl.utils.AssetType;
  */
 class FlxSound extends FlxBasic
 {
+	/** Additional master attenuation, independent of the saved player volume. */
+	public static var volumeMultiplier(default, set):Float = 1;
+
+	static function set_volumeMultiplier(value:Float):Float
+	{
+		volumeMultiplier = FlxMath.bound(value, 0, 1);
+		#if FLX_SOUND_SYSTEM
+		if (FlxG.sound != null)
+		{
+			if (FlxG.sound.music != null) FlxG.sound.music.updateTransform();
+			for (sound in FlxG.sound.list.members)
+				if (sound != null && sound.exists) sound.updateTransform();
+		}
+		#end
+		return volumeMultiplier;
+	}
+
 	/**
 	 * The x position of this sound in world coordinates.
 	 * Only really matters if you are doing proximity/panning stuff.
@@ -94,12 +111,10 @@ class FlxSound extends FlxBasic
 	 */
 	public var volume(get, set):Float;
 
-	#if (sys && openfl_legacy)
 	/**
 	 * Set pitch, which also alters the playback speed. Default is 1.
 	 */
 	public var pitch(get, set):Float;
-	#end
 
 	/**
 	 * The position in runtime of the music playback in milliseconds.
@@ -158,10 +173,16 @@ class FlxSound extends FlxBasic
 	 */
 	var _transform:SoundTransform;
 
+	/** Last values actually pushed to the native channel (see updateTransform). */
+	var _appliedVolume:Float = -1;
+	var _appliedPan:Float = -2;
+	var _appliedPitch:Float = -999;
+
 	/**
 	 * Internal tracker for whether the sound is paused or not (not the same as stopped).
 	 */
 	var _paused:Bool;
+	var _positionChanged:Bool = false;
 
 	/**
 	 * Internal tracker for volume.
@@ -178,12 +199,10 @@ class FlxSound extends FlxBasic
 	 */
 	var _length:Float = 0;
 
-	#if (sys && openfl_legacy)
 	/**
 	 * Internal tracker for pitch.
 	 */
 	var _pitch:Float = 1.0;
-	#end
 
 	/**
 	 * Internal tracker for total volume adjustment.
@@ -209,6 +228,7 @@ class FlxSound extends FlxBasic
 	 * Helper var to prevent the sound from playing after focus was regained when it was already paused.
 	 */
 	var _alreadyPaused:Bool = false;
+	var _focusLost:Bool = false;
 
 	/**
 	 * The FlxSound constructor gets all the variables initialized, but NOT ready to play a sound yet.
@@ -231,7 +251,11 @@ class FlxSound extends FlxBasic
 
 		_time = 0;
 		_paused = false;
+		_positionChanged = false;
+		_alreadyPaused = false;
+		_focusLost = false;
 		_volume = 1.0;
+		_pitch = 1.0;
 		_volumeAdjust = 1.0;
 		looped = false;
 		loopTime = 0.0;
@@ -252,6 +276,11 @@ class FlxSound extends FlxBasic
 
 	override public function destroy():Void
 	{
+		if (fadeTween != null)
+		{
+			fadeTween.cancel();
+			fadeTween = null;
+		}
 		_transform = null;
 		exists = false;
 		active = false;
@@ -342,10 +371,9 @@ class FlxSound extends FlxBasic
 	 */
 	public function loadEmbedded(EmbeddedSound:FlxSoundAsset, Looped:Bool = false, AutoDestroy:Bool = false, ?OnComplete:Void->Void):FlxSound
 	{
+		cleanup(true);
 		if (EmbeddedSound == null)
 			return this;
-
-		cleanup(true);
 
 		if ((EmbeddedSound is Sound))
 		{
@@ -493,8 +521,34 @@ class FlxSound extends FlxBasic
 	 */
 	public function resume():FlxSound
 	{
-		if (_paused)
-			startSound(_time);
+		if (!_paused)
+			return this;
+
+		if (_channel != null)
+		{
+			// A position assigned while paused only lands here: seek the living
+			// source (a native seek for streams) instead of rebuilding the channel.
+			try
+			{
+				if (_positionChanged)
+					_channel.position = _time;
+				_positionChanged = false;
+				updateTransform();
+			}
+			catch (e:Dynamic) {}
+
+			if (resumeChannel())
+			{
+				_paused = false;
+				active = true;
+				return this;
+			}
+
+			cleanup(false, false);
+		}
+
+		_paused = false;
+		startSound(_time);
 		return this;
 	}
 
@@ -507,6 +561,19 @@ class FlxSound extends FlxBasic
 			return this;
 
 		_time = _channel.position;
+
+		// Keep the channel (and its lime AudioSource) alive. Destroying it costs
+		// nothing for a fully decoded sound, but a streamed buffer owns its
+		// decoder, ring and feeder thread: stop() tears all of that down and
+		// resume() then pays for a fresh file open + decode + seek. A lime source
+		// can pause in place for the price of one native call.
+		if (pauseChannel())
+		{
+			_paused = true;
+			active = false;
+			return this;
+		}
+
 		_paused = true;
 		cleanup(false, false);
 		return this;
@@ -589,11 +656,117 @@ class FlxSound extends FlxBasic
 	@:allow(flixel.system.FlxSoundGroup)
 	function updateTransform():Void
 	{
-		_transform.volume = #if FLX_SOUND_SYSTEM (FlxG.sound.muted ? 0 : 1) * FlxG.sound.volume * #end
+		_transform.volume = #if FLX_SOUND_SYSTEM (FlxG.sound.muted ? 0 : 1) * FlxG.sound.volume * #end volumeMultiplier *
 			(group != null ? group.volume : 1) * _volume * _volumeAdjust;
 
-		if (_channel != null)
-			_channel.soundTransform = _transform;
+		if (_channel == null)
+			return;
+
+		// update() calls this on every frame for every playing sound. Writing the same
+		// values back to the channel runs gain/pan math (and a native setPitch) unchanged, so
+		// skip the write when the final values did not move.
+		if (Math.abs(_transform.volume - _appliedVolume) < 0.0001
+			&& Math.abs(_transform.pan - _appliedPan) < 0.0001
+			&& _pitch == _appliedPitch)
+			return;
+
+		_appliedVolume = _transform.volume;
+		_appliedPan = _transform.pan;
+		_appliedPitch = _pitch;
+
+		_channel.soundTransform = _transform;
+
+		var source:lime.media.AudioSource = getAudioSource(_channel);
+
+		if (source != null)
+		{
+			source.pitch = _pitch;
+		}
+	}
+
+	/**
+	 * Forces the next `updateTransform()` to push volume/pan/pitch to the native
+	 * channel even when the values did not change.
+	 *
+	 * The `_applied*` cache above assumes FlxSound owns every write to the channel.
+	 * External audio integrations can invalidate that assumption when replacing
+	 * a channel or changing its underlying source.
+	 */
+	public inline function invalidateTransform():Void
+	{
+		_appliedVolume = -1;
+		_appliedPan = -2;
+		_appliedPitch = -999;
+	}
+
+	/**
+	 * Pauses the lime source behind the current channel, if there is one.
+	 *
+	 * @return	true when a source was paused (false means: no live source, the
+	 *          caller has to fall back to destroying the channel).
+	 */
+	function pauseChannel():Bool
+	{
+		var source:lime.media.AudioSource = getAudioSource(_channel);
+
+		if (source == null)
+			return false;
+
+		try
+		{
+			source.pause();
+			return true;
+		}
+		catch (e:Dynamic) {}
+
+		return false;
+	}
+
+	/**
+	 * Resumes the lime source behind the current channel, if there is one.
+	 *
+	 * @return	true when a source was resumed.
+	 */
+	function resumeChannel():Bool
+	{
+		var source:lime.media.AudioSource = getAudioSource(_channel);
+
+		if (source == null)
+			return false;
+
+		try
+		{
+			source.play();
+			return true;
+		}
+		catch (e:Dynamic) {}
+
+		return false;
+	}
+
+	/**
+	 * Resolves the `lime.media.AudioSource` behind a `flash.media.SoundChannel`.
+	 *
+	 * openfl 9.5.2 renamed the private `SoundChannel` field `__source` to `__audioSource`
+	 * (the bundled 9.2.1 fork still uses `__source`). Keeping the version switch and the
+	 * `@:privateAccess` in this single accessor lets every call site stay version-agnostic.
+	 *
+	 * @param	channel	The channel to inspect, may be null.
+	 * @return	The audio source, or null when the channel has none.
+	 */
+	public static function getAudioSource(channel:SoundChannel):lime.media.AudioSource
+	{
+		if (channel == null)
+			return null;
+
+		var source:lime.media.AudioSource = null;
+
+		#if (!flash && lime)
+		@:privateAccess
+		source = #if (openfl >= version("9.5.0")) channel.__audioSource #else channel.__source #end;
+		#end
+
+		return source;
 	}
 
 	/**
@@ -605,9 +778,13 @@ class FlxSound extends FlxBasic
 		if (_sound == null)
 			return;
 
+		updateTransform();
 		_time = StartTime;
 		_paused = false;
 		_channel = _sound.play(_time, 0, _transform);
+		_appliedVolume = -1;
+		_appliedPan = -2;
+		_appliedPitch = -999;
 		if (_channel != null)
 		{
 			#if (sys && openfl_legacy)
@@ -615,6 +792,8 @@ class FlxSound extends FlxBasic
 			#end
 			_channel.addEventListener(Event.SOUND_COMPLETE, stopped);
 			active = true;
+			_positionChanged = false;
+			updateTransform();
 		}
 		else
 		{
@@ -629,8 +808,11 @@ class FlxSound extends FlxBasic
 	 */
 	function stopped(?_):Void
 	{
+		var completedChannel = _channel;
 		if (onComplete != null)
 			onComplete();
+		// Completion callbacks may load another sound or restart this player.
+		if (_channel != completedChannel || !exists) return;
 
 		if (looped)
 		{
@@ -666,6 +848,8 @@ class FlxSound extends FlxBasic
 		}
 
 		active = false;
+		// The channel is gone: the next one gets a fresh transform.
+		invalidateTransform();
 
 		if (resetPosition)
 		{
@@ -688,6 +872,8 @@ class FlxSound extends FlxBasic
 	@:allow(flixel.system.frontEnds.SoundFrontEnd)
 	function onFocus():Void
 	{
+		if (!_focusLost) return;
+		_focusLost = false;
 		if (!_alreadyPaused)
 			resume();
 	}
@@ -695,6 +881,8 @@ class FlxSound extends FlxBasic
 	@:allow(flixel.system.frontEnds.SoundFrontEnd)
 	function onFocusLost():Void
 	{
+		if (_focusLost) return;
+		_focusLost = true;
 		_alreadyPaused = _paused;
 		pause();
 	}
@@ -722,7 +910,8 @@ class FlxSound extends FlxBasic
 
 	inline function get_playing():Bool
 	{
-		return _channel != null;
+		// A paused sound keeps its channel (see pause()), but it is not playing.
+		return _channel != null && !_paused;
 	}
 
 	inline function get_volume():Float
@@ -737,7 +926,6 @@ class FlxSound extends FlxBasic
 		return Volume;
 	}
 
-	#if (sys && openfl_legacy)
 	inline function get_pitch():Float
 	{
 		return _pitch;
@@ -745,11 +933,11 @@ class FlxSound extends FlxBasic
 
 	function set_pitch(v:Float):Float
 	{
-		if (_channel != null)
-			_channel.pitch = v;
-		return _pitch = v;
+		if (!Math.isFinite(v) || v <= 0) return _pitch;
+		_pitch = Math.max(0.01, v);
+		updateTransform();
+		return _pitch;
 	}
-	#end
 
 	inline function get_pan():Float
 	{
@@ -758,7 +946,9 @@ class FlxSound extends FlxBasic
 
 	inline function set_pan(pan:Float):Float
 	{
-		return _transform.pan = pan;
+		_transform.pan = FlxMath.bound(pan, -1, 1);
+		updateTransform();
+		return _transform.pan;
 	}
 
 	inline function get_time():Float
@@ -768,11 +958,22 @@ class FlxSound extends FlxBasic
 
 	function set_time(time:Float):Float
 	{
-		if (playing)
+		if (!Math.isFinite(time)) return _time;
+		time = Math.max(0, time);
+		if (_length > 0) time = Math.min(time, _length);
+		if (_channel != null && getAudioSource(_channel) != null)
+		{
+			getAudioSource(_channel).offset = 0;
+			_channel.position = time;
+			_positionChanged = false;
+		}
+		else if (playing)
 		{
 			cleanup(false, true);
 			startSound(time);
 		}
+		else
+			_positionChanged = true;
 		return _time = time;
 	}
 
@@ -787,7 +988,8 @@ class FlxSound extends FlxBasic
 			LabelValuePair.weak("playing", playing),
 			LabelValuePair.weak("time", time),
 			LabelValuePair.weak("length", length),
-			LabelValuePair.weak("volume", volume)
+			LabelValuePair.weak("volume", volume),
+			LabelValuePair.weak("pitch", pitch)
 		]);
 	}
 }
