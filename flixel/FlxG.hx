@@ -78,11 +78,16 @@ class FlxG
 	public static var fixedTimestep:Bool = true;
 
 	/**
-	 * Separates game logic from rendering so they run at independent rates.
+	 * Runs game logic at `updateFramerate` and presents at `drawFramerate`.
 	 *
 	 * - **Logic** runs at `updateFramerate` through the fixed-timestep accumulator,
-	 *   exactly as in combined mode.
-	 * - **Rendering** happens on every `ENTER_FRAME`, i.e. at `drawFramerate`.
+	 *   exactly as in combined mode; a delayed tick catches up with several steps.
+	 * - **Rendering** happens on every `ENTER_FRAME`, up to `drawFramerate`.
+	 *
+	 * Both modes are still driven by the same `ENTER_FRAME`; this is not a separate
+	 * update thread. A present that blocks the main thread delays *when* the steps run,
+	 * so the accumulator must be allowed to carry the elapsed time and run multiple
+	 * steps (otherwise logic is as slow as that present).
 	 *
 	 * On a 144 Hz monitor set `updateFramerate = 60`, `drawFramerate = 144` to
 	 * present at display rate without running game logic 2.4x as often. Ticks that
@@ -785,7 +790,7 @@ class FlxG
 		game._stepMS = Math.abs(1000 / Framerate);
 		game._stepSeconds = game._stepMS / 1000;
 
-		// The catch-up cap is derived from the mode and the (possibly new) rates.
+		// _stepMS changed; keep the catch-up budget at least one fixed step.
 		if (game != null)
 			game.updateMaxAccumulation();
 
@@ -802,11 +807,8 @@ class FlxG
 		if (game.stage != null)
 			game.stage.frameRate = drawFramerate;
 
-		// The catch-up cap depends on the mode (separate mode derives it from the
-		// update rate, combined mode from the draw rate) and on the new draw rate.
-		if (game != null)
-			game.updateMaxAccumulation();
-
+		// The catch-up budget depends on the update step, not on this draw target:
+		// VSync can hold presentation below the requested rate.
 		return Framerate;
 	}
 

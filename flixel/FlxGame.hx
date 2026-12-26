@@ -157,10 +157,17 @@ class FlxGame extends Sprite
 	var _stepSeconds:Float;
 
 	/**
-	 * Max allowable accumulation (see `_accumulator`).
-	 * Should always (and automatically) be set to roughly 2x the stage framerate.
+	 * Maximum elapsed time the fixed-timestep accumulator may carry (in milliseconds).
+	 * This is a real-time bound, not a multiple of `FlxG.drawFramerate`: VSync or a
+	 * slow present can make an ENTER_FRAME interval longer than the configured draw
+	 * target. Capping by that target discards the extra elapsed time and slows the
+	 * whole simulation down. 100ms is the same order as `FlxG.maxElapsed` and still
+	 * limits catch-up after a long stall.
 	 */
 	var _maxAccumulation:Float;
+
+	/** Hard cap for the fixed-timestep catch-up budget, in milliseconds. */
+	static inline var MAX_FIXED_TIMESTEP_ACCUMULATION:Float = 100;
 
 	/**
 	 * Whether the game lost focus.
@@ -290,24 +297,21 @@ class FlxGame extends Sprite
 
 	/**
 	 * Recomputes `_maxAccumulation`, the catch-up cap for the accumulator.
-	 * Called whenever a framerate or the update/draw mode changes.
+	 * Called whenever the update framerate (and therefore `_stepMS`) changes.
 	 *
-	 * Uses the official 4.11.0 policy: at most two draw frames of catch-up,
-	 * clamped up to one logic step so the accumulator can always reach the
-	 * next tick. A larger cap turns a single hitch into a burst of logic steps
-	 * inside one `ENTER_FRAME` (the old 100ms floor meant ~14 steps at 144
-	 * logic fps), which compounds into a spiral of death on rhythm charts.
+	 * The budget is absolute (100ms), not "two configured draw frames". A draw
+	 * target is only a request: with VSync on a 100Hz display, drawFramerate=360
+	 * still produces ~10ms ENTER_FRAME intervals. The old 2000/drawFramerate-1
+	 * cap was only 4.56ms at 360/360, so it truncated every 10ms interval before
+	 * the while loop could run the 3-4 fixed steps that the elapsed time paid for.
 	 */
 	@:allow(flixel.FlxG)
 	function updateMaxAccumulation():Void
 	{
-		// 4.11.0 formula: at most ~two draw frames of catch-up. The old max(..., 100) here
-		// let a single hitch run up to 100ms of logic in ONE frame (~14 steps at 144 logic
-		// fps), which compounds into a spiral of death on rhythm charts.
-		_maxAccumulation = (FlxG.drawFramerate > 0) ? 2000 / FlxG.drawFramerate - 1 : _stepMS;
-
-		if (_maxAccumulation < _stepMS)
-			_maxAccumulation = _stepMS;
+		// Keep an upper bound for long stalls, but never clamp below one normal
+		// presentation interval: VSync may make that interval much longer than
+		// 1 / drawFramerate suggests. 100ms is the same order as FlxG.maxElapsed.
+		_maxAccumulation = Math.max(_stepMS, MAX_FIXED_TIMESTEP_ACCUMULATION);
 	}
 
 	/**
