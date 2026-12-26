@@ -671,14 +671,14 @@ class FlxSprite extends FlxObject
 		if (dirty) // rarely
 			calcFrame(useFramePixels);
 
-		// Fast path for simple sprites (angle=0, scale=1, no flip/blend/shader, single camera).
-		// Tile render + non pixel-perfect only; culling matches isOnScreen (viewOffset-aware),
-		// so visible sprites are never dropped when zoom < 1.
-		// rotated/flipped frames have a non-identity tileMatrix; the fast path would draw them wrong.
-		// frames with a non-zero offset have their content shifted inside the atlas bitmap
-		// (paint() copies to a possibly negative dest point); the fast path would drop the offset
-		// and clip the content, so they must use the standard tileMatrix path instead.
-		if (angle == 0 && scale.x == 1 && scale.y == 1 && !flipX && !flipY && blend == null && shader == null
+		// Fast path for simple sprites (angle=0, uniform positive scale, no flip/blend/shader,
+		// single camera). Tile render + non pixel-perfect only; culling matches isOnScreen
+		// (viewOffset-aware), so visible sprites are never dropped when zoom < 1.
+		// Rotated/flipped frames have a non-identity tileMatrix; the fast path would draw them
+		// wrong. Frames with a non-zero offset have their content shifted inside the atlas
+		// bitmap (paint() copies to a possibly negative dest point); the fast path would drop
+		// the offset and clip the content, so they must use the standard tileMatrix path instead.
+		if (angle == 0 && scale.x == scale.y && scale.x > 0 && !flipX && !flipY && blend == null && shader == null
 			&& _frame.angle == FlxFrameAngle.ANGLE_0 && !_frame.flipX && !_frame.flipY
 			&& (animation.curAnim == null || (!animation.curAnim.flipX && !animation.curAnim.flipY))
 			&& _frame.offset.x == 0 && _frame.offset.y == 0
@@ -692,15 +692,37 @@ class FlxSprite extends FlxObject
 
 				@:privateAccess
 				{
-					if (sx + width > cam.viewOffsetX && sx < cam.viewOffsetWidth
-						&& sy + height > cam.viewOffsetY && sy < cam.viewOffsetHeight)
+					if (scale.x == 1)
 					{
-						// One inline quad submission instead of the copyPixels() virtual hop
-						// (matrix identity+translate, colour-classification, batch start, addQuad).
-						cam.submitQuadAt(_frame, sx, sy, colorTransform, blend, antialiasing);
-						#if FLX_DEBUG
-						FlxBasic.visibleCount++;
-						#end
+						if (sx + width > cam.viewOffsetX && sx < cam.viewOffsetWidth
+							&& sy + height > cam.viewOffsetY && sy < cam.viewOffsetHeight)
+						{
+							// One inline quad submission instead of the copyPixels() virtual hop
+							// (matrix identity+translate, colour-classification, batch start, addQuad).
+							cam.submitQuadAt(_frame, sx, sy, colorTransform, blend, antialiasing);
+							#if FLX_DEBUG
+							FlxBasic.visibleCount++;
+							#end
+						}
+					}
+					else
+					{
+						final s = scale.x;
+						// Equivalent to drawComplex() with angle=0, no flip and an identity
+						// frame tileMatrix: origin shifts by origin*(1-s) before scaling.
+						final dx = sx + origin.x * (1 - s);
+						final dy = sy + origin.y * (1 - s);
+						final w = frameWidth * s;
+						final h = frameHeight * s;
+
+						if (dx + w > cam.viewOffsetX && dx < cam.viewOffsetWidth
+							&& dy + h > cam.viewOffsetY && dy < cam.viewOffsetHeight)
+						{
+							cam.submitQuadAtScaled(_frame, dx, dy, s, colorTransform, blend, antialiasing);
+							#if FLX_DEBUG
+							FlxBasic.visibleCount++;
+							#end
+						}
 					}
 				}
 			}

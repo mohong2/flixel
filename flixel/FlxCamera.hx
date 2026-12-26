@@ -786,6 +786,30 @@ class FlxCamera extends FlxBasic
 		drawItem.addQuad(frame, _helperMatrix, transform);
 	}
 
+	/**
+	 * Fast path for a uniformly scaled, unrotated/unflipped frame with a zero frame offset.
+	 * `x`/`y` are the destination top-left before scaling (screen position + origin*(1-scale)),
+	 * matching `FlxSprite.drawComplex()` for an identity frame tileMatrix.
+	 */
+	@:noCompletion
+	public inline function submitQuadAtScaled(frame:FlxFrame, x:Float, y:Float, scale:Float, ?transform:ColorTransform, ?blend:BlendMode,
+			smoothing:Bool = false):Void
+	{
+		var isColored:Bool = (transform != null && transform.hasRGBMultipliers());
+		var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
+
+		#if !FLX_RENDER_TRIANGLE
+		var drawItem = startQuadBatch(frame.parent, isColored, hasColorOffsets, blend, smoothing, null);
+		#else
+		var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
+		#end
+
+		_helperMatrix.identity();
+		_helperMatrix.scale(scale, scale);
+		_helperMatrix.translate(x + frame.offset.x * scale, y + frame.offset.y * scale);
+		drawItem.addQuad(frame, _helperMatrix, transform);
+	}
+
 	public function drawTriangles(graphic:FlxGraphic, vertices:DrawData<Float>, indices:DrawData<Int>, uvtData:DrawData<Float>, ?colors:DrawData<Int>,
 			?position:FlxPoint, ?blend:BlendMode, repeat:Bool = false, smoothing:Bool = false):Void
 	{
