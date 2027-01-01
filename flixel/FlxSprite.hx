@@ -1146,13 +1146,21 @@ class FlxSprite extends FlxObject
 		newRect.setPosition(x, y);
 		if (pixelPerfectPosition)
 			newRect.floor();
-		var scaledOrigin = FlxPoint.weak(origin.x * scale.x, origin.y * scale.y);
-		newRect.x += -Std.int(camera.scroll.x * scrollFactor.x) - offset.x + origin.x - scaledOrigin.x;
-		newRect.y += -Std.int(camera.scroll.y * scrollFactor.y) - offset.y + origin.y - scaledOrigin.y;
+		final scaledOriginX = origin.x * scale.x;
+		final scaledOriginY = origin.y * scale.y;
+		newRect.x += -Std.int(camera.scroll.x * scrollFactor.x) - offset.x + origin.x - scaledOriginX;
+		newRect.y += -Std.int(camera.scroll.y * scrollFactor.y) - offset.y + origin.y - scaledOriginY;
 		if (isPixelPerfectRender(camera))
 			newRect.floor();
 		newRect.setSize(frameWidth * Math.abs(scale.x), frameHeight * Math.abs(scale.y));
-		return newRect.getRotatedBounds(angle, scaledOrigin, newRect);
+		// getRotatedBounds() takes `degrees % 360` and, when that is 0, only puts the origin point
+		// back and returns the rect unchanged. An unrotated sprite therefore has nothing to rotate:
+		// skip the FlxPoint.weak() borrow/return and the call. Every sprite that misses the draw()
+		// fast path (flipped characters, shaders, non-uniform scale, multiple cameras, ...) paid
+		// that pooled-point churn once per camera per frame in isOnScreen().
+		if (angle == 0)
+			return newRect;
+		return newRect.getRotatedBounds(angle, FlxPoint.weak(scaledOriginX, scaledOriginY), newRect);
 	}
 	
 	/**
