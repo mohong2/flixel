@@ -548,7 +548,10 @@ class FlxCamera extends FlxBasic
 		{
 			itemToReturn = _storageTilesHead;
 			var newHead = _storageTilesHead.nextTyped;
-			itemToReturn.reset();
+			// Every item in the storage list was reset() by clearDrawStack() when it was put back,
+			// and nothing touches it while stored. The reset that used to run here was therefore a
+			// duplicate: each draw item got reset twice per frame (whole vector clears + field
+			// zeroing). Everything the pop path needs is assigned below.
 			_storageTilesHead = newHead;
 		}
 		else
@@ -611,7 +614,8 @@ class FlxCamera extends FlxBasic
 		{
 			itemToReturn = _storageTrianglesHead;
 			var newHead:FlxDrawTrianglesItem = _storageTrianglesHead.nextTyped;
-			itemToReturn.reset();
+			// Already reset() by clearDrawStack() before the item was stored; a second reset here
+			// would clear the same vectors/fields twice per frame (see startQuadBatch()).
 			_storageTrianglesHead = newHead;
 		}
 		else
