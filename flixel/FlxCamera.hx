@@ -448,6 +448,13 @@ class FlxCamera extends FlxBasic
 	var _scrollRect:Sprite = new Sprite();
 
 	/**
+	 * Rectangle assigned to `_scrollRect.scrollRect` by `updateScrollRect()`.
+	 * Kept as a field because OpenFL's `scrollRect` getter returns a fresh `clone()` on every
+	 * read, i.e. an allocation per camera zoom / scale update.
+	 */
+	var _scrollRectBounds:Rectangle = new Rectangle();
+
+	/**
 	 * Helper rect for `drawTriangles()` visibility checks
 	 */
 	var _bounds:FlxRect = FlxRect.get();
@@ -1008,7 +1015,7 @@ class FlxCamera extends FlxBasic
 		_flashRect = new Rectangle(0, 0, width, height);
 
 		flashSprite.addChild(_scrollRect);
-		_scrollRect.scrollRect = new Rectangle();
+		_scrollRect.scrollRect = _scrollRectBounds;
 
 		pixelPerfectRender = FlxG.renderBlit;
 
@@ -1386,20 +1393,25 @@ class FlxCamera extends FlxBasic
 	 */
 	function updateScrollRect():Void
 	{
-		var rect:Rectangle = (_scrollRect != null) ? _scrollRect.scrollRect : null;
+		if (_scrollRect == null)
+			return;
 
-		if (rect != null)
-		{
-			rect.x = rect.y = 0;
+		// OpenFL's scrollRect getter returns a clone(), so reading `_scrollRect.scrollRect`
+		// allocated a fresh Rectangle on every call - and writing camera.zoom runs
+		// set_zoom -> setScale -> updateScrollRect, even when the zoom value did not change.
+		// `_scrollRectBounds` mirrors the rect this class assigns to `_scrollRect.scrollRect`
+		// (initialised in the constructor and only ever written here). OpenFL's setter still
+		// compares, copies and marks the transform dirty only when a value actually changed.
+		var rect:Rectangle = _scrollRectBounds;
+		rect.x = rect.y = 0;
 
-			rect.width = width * initialZoom * FlxG.scaleMode.scale.x;
-			rect.height = height * initialZoom * FlxG.scaleMode.scale.y;
+		rect.width = width * initialZoom * FlxG.scaleMode.scale.x;
+		rect.height = height * initialZoom * FlxG.scaleMode.scale.y;
 
-			_scrollRect.scrollRect = rect;
+		_scrollRect.scrollRect = rect;
 
-			_scrollRect.x = -0.5 * rect.width;
-			_scrollRect.y = -0.5 * rect.height;
-		}
+		_scrollRect.x = -0.5 * rect.width;
+		_scrollRect.y = -0.5 * rect.height;
 	}
 
 	/**
