@@ -706,12 +706,14 @@ class FlxCamera extends FlxBasic
 		}
 		else
 		{
+			#if FLX_RENDER_TRIANGLE
+			var isColored = (transform != null && transform.hasRGBMultipliers());
+			var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
+			#elseif FLX_DRAW_QUADS
+			var drawItem = startQuadBatch(frame.parent, false, false, blend, smoothing, shader);
+			#else
 			var isColored = (transform != null && transform.hasRGBMultipliers());
 			var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
-
-			#if FLX_RENDER_TRIANGLE
-			var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
-			#else
 			var drawItem = startQuadBatch(frame.parent, isColored, hasColorOffsets, blend, smoothing, shader);
 			#end
 			drawItem.addQuad(frame, matrix, transform);
@@ -750,13 +752,15 @@ class FlxCamera extends FlxBasic
 			_helperMatrix.identity();
 			_helperMatrix.translate(destPoint.x + frame.offset.x, destPoint.y + frame.offset.y);
 
+			#if FLX_RENDER_TRIANGLE
+			var isColored = (transform != null && transform.hasRGBMultipliers());
+			var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
+			#elseif FLX_DRAW_QUADS
+			var drawItem = startQuadBatch(frame.parent, false, false, blend, smoothing, shader);
+			#else
 			var isColored = (transform != null && transform.hasRGBMultipliers());
 			var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
-
-			#if !FLX_RENDER_TRIANGLE
 			var drawItem = startQuadBatch(frame.parent, isColored, hasColorOffsets, blend, smoothing, shader);
-			#else
-			var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
 			#end
 			drawItem.addQuad(frame, _helperMatrix, transform);
 		}
@@ -772,13 +776,15 @@ class FlxCamera extends FlxBasic
 	@:noCompletion
 	public inline function submitQuadAt(frame:FlxFrame, x:Float, y:Float, ?transform:ColorTransform, ?blend:BlendMode, smoothing:Bool = false):Void
 	{
+		#if FLX_RENDER_TRIANGLE
+		var isColored:Bool = (transform != null && transform.hasRGBMultipliers());
+		var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
+		#elseif FLX_DRAW_QUADS
+		var drawItem = startQuadBatch(frame.parent, false, false, blend, smoothing, null);
+		#else
 		var isColored:Bool = (transform != null && transform.hasRGBMultipliers());
 		var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
-
-		#if !FLX_RENDER_TRIANGLE
 		var drawItem = startQuadBatch(frame.parent, isColored, hasColorOffsets, blend, smoothing, null);
-		#else
-		var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
 		#end
 
 		_helperMatrix.identity();
@@ -795,13 +801,18 @@ class FlxCamera extends FlxBasic
 	public inline function submitQuadAtScaled(frame:FlxFrame, x:Float, y:Float, scale:Float, ?transform:ColorTransform, ?blend:BlendMode,
 			smoothing:Bool = false):Void
 	{
+		#if FLX_RENDER_TRIANGLE
+		var isColored:Bool = (transform != null && transform.hasRGBMultipliers());
+		var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
+		#elseif FLX_DRAW_QUADS
+		// FlxDrawQuadsItem ignores `colored`/`hasColorOffsets`; it classifies vertex colours from
+		// the ColorTransform inside addQuad(). Skip the per-quad classification (three static
+		// calls + seven ColorTransform reads) and pass the only values the quad path can use.
+		var drawItem = startQuadBatch(frame.parent, false, false, blend, smoothing, null);
+		#else
 		var isColored:Bool = (transform != null && transform.hasRGBMultipliers());
 		var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
-
-		#if !FLX_RENDER_TRIANGLE
 		var drawItem = startQuadBatch(frame.parent, isColored, hasColorOffsets, blend, smoothing, null);
-		#else
-		var drawItem:FlxDrawTrianglesItem = startTrianglesBatch(frame.parent, smoothing, isColored, blend);
 		#end
 
 		_helperMatrix.identity();

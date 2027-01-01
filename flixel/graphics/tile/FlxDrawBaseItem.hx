@@ -19,7 +19,7 @@ class FlxDrawBaseItem<T>
 	 */
 	public static var drawCalls:Int = 0;
 
-	public static function blendToInt(blend:BlendMode):Int
+	public static inline function blendToInt(blend:BlendMode):Int
 	{
 		#if FLX_DRAW_QUADS
 		return 0; // no blend mode support in drawQuads()
