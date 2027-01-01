@@ -1154,17 +1154,41 @@ class FlxCamera extends FlxBasic
 	 */
 	public function updateScroll():Void
 	{
-		// Adjust bounds to account for zoom
-		var zoom = this.zoom / FlxG.initialZoom;
+		// Camera bounds are optional. When none of the four is set, the clamping below can only
+		// assign scroll.x/y their current values, so skip the Null<Float> boxing, the zoom math
+		// and both FlxPoint setter calls. (camera.scroll is a plain FlxPoint in flixel and the
+		// engine; writing the same value back had no observable effect.)
+		var hasMinX:Bool = minScrollX != null;
+		var hasMaxX:Bool = maxScrollX != null;
+		var hasMinY:Bool = minScrollY != null;
+		var hasMaxY:Bool = maxScrollY != null;
+		if (!hasMinX && !hasMaxX && !hasMinY && !hasMaxY)
+			return;
 
-		var minX:Null<Float> = minScrollX == null ? null : minScrollX - (zoom - 1) * width / (2 * zoom);
-		var maxX:Null<Float> = maxScrollX == null ? null : maxScrollX + (zoom - 1) * width / (2 * zoom);
-		var minY:Null<Float> = minScrollY == null ? null : minScrollY - (zoom - 1) * height / (2 * zoom);
-		var maxY:Null<Float> = maxScrollY == null ? null : maxScrollY + (zoom - 1) * height / (2 * zoom);
+		// Adjust bounds to account for zoom. Pure Float locals (no Null<Float> boxes) and the
+		// same comparison order as FlxMath.bound(): NaN scroll values still pass through.
+		var zoom = this.zoom / FlxG.initialZoom;
+		var zoomOffsetX = (zoom - 1) * width / (2 * zoom);
+		var zoomOffsetY = (zoom - 1) * height / (2 * zoom);
+		var minX:Float = hasMinX ? minScrollX - zoomOffsetX : 0.0;
+		var maxX:Float = hasMaxX ? maxScrollX + zoomOffsetX - width : 0.0;
+		var minY:Float = hasMinY ? minScrollY - zoomOffsetY : 0.0;
+		var maxY:Float = hasMaxY ? maxScrollY + zoomOffsetY - height : 0.0;
 
 		// Make sure we didn't go outside the camera's bounds
-		scroll.x = FlxMath.bound(scroll.x, minX, (maxX != null) ? maxX - width : null);
-		scroll.y = FlxMath.bound(scroll.y, minY, (maxY != null) ? maxY - height : null);
+		var scrollX:Float = scroll.x;
+		if (hasMinX && scrollX < minX)
+			scrollX = minX;
+		if (hasMaxX && scrollX > maxX)
+			scrollX = maxX;
+		scroll.x = scrollX;
+
+		var scrollY:Float = scroll.y;
+		if (hasMinY && scrollY < minY)
+			scrollY = minY;
+		if (hasMaxY && scrollY > maxY)
+			scrollY = maxY;
+		scroll.y = scrollY;
 	}
 
 	/**
