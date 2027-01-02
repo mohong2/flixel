@@ -24,9 +24,17 @@ class FlxAnimation extends FlxBaseAnimation
 	public var numFrames(get, never):Int;
 
 	/**
-	 * Seconds between frames (basically the framerate)
+	 * Seconds between frames (inverse of the framerate)
+	 *
+	 * Note: `FlxFramesCollection` and `FlxAtlasFrames` may have their own duration set per-frame,
+	 * those values will override this value.
 	 */
-	public var delay(default, null):Float = 0;
+	public var frameDuration:Float = 0;
+
+	/**
+	 * Seconds between frames (inverse of the framerate)
+	 */
+	public var delay(get, set):Float;
 
 	/**
 	 * Whether the current animation has finished.
@@ -41,7 +49,13 @@ class FlxAnimation extends FlxBaseAnimation
 	/**
 	 * Whether or not the animation is looped.
 	 */
-	public var looped(default, null):Bool = true;
+	public var looped:Bool = true;
+
+	/**
+	 * The custom loop point for this animation.
+	 * This allows you to skip the first few frames of an animation when looping.
+	 */
+	public var loopPoint:Int = 0;
 
 	/**
 	 * Whether or not this animation is being played backwards.
@@ -63,6 +77,13 @@ class FlxAnimation extends FlxBaseAnimation
 	 * @since 4.2.0
 	 */
 	public var frames:Array<Int>;
+
+	/**
+	 * How fast or slow time should pass for this animation.
+	 *
+	 * Similar to `FlxAnimationController`'s `timeScale`, but won't effect other animations.
+	 */
+	public var timeScale:Float = 1.0;
 
 	/**
 	 * Internal, used to time each frame of animation.
@@ -122,7 +143,7 @@ class FlxAnimation extends FlxBaseAnimation
 		reversed = Reversed;
 		paused = false;
 		_frameTimer = 0;
-		finished = delay == 0;
+		finished = frameDuration == 0;
 
 		var maxFrameIndex:Int = numFrames - 1;
 		if (Frame < 0)
@@ -182,16 +203,17 @@ class FlxAnimation extends FlxBaseAnimation
 
 	override public function update(elapsed:Float):Void
 	{
-		if (delay == 0 || finished || paused)
+		var curFrameDuration = getCurrentFrameDuration();
+		if (curFrameDuration == 0 || finished || paused)
 			return;
 
-		_frameTimer += elapsed;
-		while (_frameTimer > delay && !finished)
+		_frameTimer += elapsed * timeScale;
+		while (_frameTimer > curFrameDuration && !finished)
 		{
-			_frameTimer -= delay;
+			_frameTimer -= curFrameDuration;
 			if (reversed)
 			{
-				if (looped && curFrame == 0)
+				if (looped && curFrame == loopPoint)
 					curFrame = numFrames - 1;
 				else
 					curFrame--;
@@ -199,11 +221,23 @@ class FlxAnimation extends FlxBaseAnimation
 			else
 			{
 				if (looped && curFrame == numFrames - 1)
-					curFrame = 0;
+					curFrame = loopPoint;
 				else
 					curFrame++;
 			}
+
+			// prevents null ref when the sprite is destroyed on finishCallback (#2782)
+			if (finished)
+				break;
+
+			curFrameDuration = getCurrentFrameDuration();
 		}
+	}
+
+	function getCurrentFrameDuration()
+	{
+		final curframeDuration = parent.getFrameDuration(frames[curFrame]);
+		return curframeDuration > 0 ? curframeDuration : frameDuration;
 	}
 
 	override public function clone(Parent:FlxAnimationController):FlxAnimation
@@ -213,10 +247,8 @@ class FlxAnimation extends FlxBaseAnimation
 
 	function set_frameRate(value:Float):Float
 	{
-		delay = 0;
 		frameRate = value;
-		if (value > 0)
-			delay = 1.0 / value;
+		frameDuration = (value > 0 ? 1.0 / value : 0);
 		return value;
 	}
 
@@ -251,5 +283,15 @@ class FlxAnimation extends FlxBaseAnimation
 	inline function get_numFrames():Int
 	{
 		return frames.length;
+	}
+
+	inline function get_delay()
+	{
+		return frameDuration;
+	}
+
+	inline function set_delay(value:Float)
+	{
+		return frameDuration = value;
 	}
 }

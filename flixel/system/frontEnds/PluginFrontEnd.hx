@@ -43,6 +43,32 @@ class PluginFrontEnd
 	}
 
 	/**
+	 * Adds a new plugin to the global plugin array, does not check for existing instances of this type.
+	 * **Note:** This is a temporary function. Eventually `add` will allow duplicates
+	 *
+	 * @param   plugin  Any object that extends FlxBasic. Useful for managers and other things.
+	 * @return  The same plugin you passed in.
+	 */
+	public function addPlugin<T:FlxBasic>(Plugin:T):T
+	{
+		// No repeats found
+		list.push(Plugin);
+		return Plugin;
+	}
+	
+	/**
+	 * Adds a new plugin to the global plugin array.
+	 * **Note:** If there is already a plugin of this type, it will not be added
+	 *
+	 * @param   plugin  Any object that extends FlxBasic. Useful for managers and other things.
+	 * @return  The same plugin you passed in.
+	 */
+	public function addIfUniqueType<T:FlxBasic>(Plugin:T):T
+	{
+		return add(Plugin);
+	}
+
+	/**
 	 * Retrieves a plugin based on its class name from the global plugin array.
 	 *
 	 * @param	ClassType	The class name of the plugin you want to retrieve. See the FlxPath or FlxTimer constructors for example usage.
@@ -59,6 +85,17 @@ class PluginFrontEnd
 		}
 
 		return null;
+	}
+
+	/**
+	 * Retrieves the first plugin found that matches the specified type.
+	 *
+	 * @param   ClassType  The class name of the plugin you want to retrieve. See the FlxPath or FlxTimer constructors for example usage.
+	 * @return  The plugin object, or null if no matching plugin was found.
+	 */
+	public function getPlugin<T:FlxBasic>(ClassType:Class<T>):T
+	{
+		return get(ClassType);
 	}
 
 	/**
@@ -86,6 +123,17 @@ class PluginFrontEnd
 	}
 
 	/**
+	 * Removes an instance of a plugin from the global plugin array.
+	 *
+	 * @param   Plugin  The plugin instance you want to remove.
+	 * @return  The same plugin you passed in.
+	 */
+	public function removePlugin<T:FlxBasic>(Plugin:T):T
+	{
+		return remove(Plugin);
+	}
+
+	/**
 	 * Removes all instances of a plugin from the global plugin array.
 	 *
 	 * @param	ClassType	The class name of the plugin type you want removed from the array.
@@ -108,6 +156,17 @@ class PluginFrontEnd
 		}
 
 		return results;
+	}
+
+	/**
+	 * Removes all instances of a plugin from the global plugin array.
+	 *
+	 * @param   ClassType  The class name of the plugin type you want removed from the array.
+	 * @return  Whether or not at least one instance of this plugin type was removed.
+	 */
+	public function removeAllByType(ClassType:Class<FlxBasic>):Bool
+	{
+		return removeType(ClassType);
 	}
 
 	@:allow(flixel.FlxG)

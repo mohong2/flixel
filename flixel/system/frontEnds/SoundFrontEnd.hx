@@ -7,6 +7,7 @@ import flixel.group.FlxGroup.FlxTypedGroup;
 import flixel.system.FlxAssets.FlxSoundAsset;
 import flixel.system.FlxSoundGroup;
 import flixel.system.FlxSound;
+import flixel.system.ui.FlxSoundTray;
 import flixel.math.FlxMath;
 import flixel.input.keyboard.FlxKey;
 import openfl.Assets;
@@ -61,6 +62,19 @@ class SoundFrontEnd
 	 * volumeUp-, volumeDown- or muteKeys is pressed.
 	 */
 	public var soundTrayEnabled:Bool = true;
+
+	#if FLX_SOUND_TRAY
+	/**
+	 * The sound tray display container.
+	 * A getter for `FlxG.game.soundTray`.
+	 */
+	public var soundTray(get, never):FlxSoundTray;
+	
+	public function get_soundTray():FlxSoundTray
+	{
+		return FlxG.game.soundTray;
+	}
+	#end
 
 	/**
 	 * The group sounds played via playMusic() are added to unless specified otherwise.
@@ -342,8 +356,9 @@ class SoundFrontEnd
 
 	/**
 	 * Shows the sound tray if it is enabled.
+	 * @param up Whether or not the volume is increasing.
 	 */
-	public function showSoundTray():Void
+	public function showSoundTray(up:Bool = false):Void
 	{
 		#if FLX_SOUND_TRAY
 		if (FlxG.game.soundTray != null && soundTrayEnabled)

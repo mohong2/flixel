@@ -26,6 +26,9 @@ import flixel.system.ui.FlxSoundTray;
 #if FLX_FOCUS_LOST_SCREEN
 import flixel.system.ui.FlxFocusLostScreen;
 #end
+#if (cpp && sys && SEIUN_PROF)
+import flixel.system.FlxFrameProf;
+#end
 #if FLX_RECORD
 import flixel.math.FlxRandom;
 import flixel.system.replay.FlxReplay;
@@ -445,6 +448,11 @@ class FlxGame extends Sprite
 		_startTime = getTimer();
 		_total = getTicks();
 
+		// Dev-only frame profiler; reads SEIUN_FRAME_PROF and does nothing unless it is "1".
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.install();
+		#end
+
 		#if desktop
 		FlxG.fullscreen = _startFullscreen;
 		#end
@@ -692,6 +700,10 @@ class FlxGame extends Sprite
 		_elapsedMS = ticks - _total;
 		_total = ticks;
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginFrame();
+		#end
+
 		#if FLX_SOUND_TRAY
 		if (soundTray != null && soundTray.active)
 			soundTray.update(_elapsedMS);
@@ -719,6 +731,7 @@ class FlxGame extends Sprite
 			// Logic steps run by this tick. `0` can only happen in separate mode with
 			// a fixed timestep and a draw rate above the update rate.
 			var steps:Int = 0;
+			var drawSkipped:Bool = false;
 
 			if (FlxG.fixedTimestep)
 			{
@@ -749,6 +762,7 @@ class FlxGame extends Sprite
 
 			if (canSkipDraw(steps))
 			{
+				drawSkipped = true;
 				// Present-only tick: the canvases already hold the commands for the
 				// unchanged world, so rebuilding them here would record the same commands
 				// again (camera lock/unlock, plugins.draw, _state.draw) - exactly the
@@ -771,6 +785,10 @@ class FlxGame extends Sprite
 			#if FLX_DEBUG
 			debugger.stats.visibleObjects(FlxBasic.visibleCount);
 			debugger.update();
+			#end
+
+			#if (cpp && sys && SEIUN_PROF)
+			FlxFrameProf.endFrame(steps, drawSkipped, _elapsedMS);
 			#end
 		}
 	}
@@ -940,6 +958,10 @@ class FlxGame extends Sprite
 		if (!_state.active || !_state.exists)
 			return;
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_UPDATE);
+		#end
+
 		if (_state != _requestedState)
 			switchState();
 
@@ -952,7 +974,13 @@ class FlxGame extends Sprite
 
 		FlxG.signals.preUpdate.dispatch();
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_INPUT);
+		#end
 		updateInput();
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_INPUT);
+		#end
 
 		#if FLX_POST_PROCESS
 		if (postProcesses[0] != null)
@@ -960,13 +988,39 @@ class FlxGame extends Sprite
 		#end
 
 		#if FLX_SOUND_SYSTEM
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_SOUND);
+		#end
 		FlxG.sound.update(FlxG.elapsed);
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_SOUND);
+		#end
+		#end
+
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_PLUG_UPDATE);
 		#end
 		FlxG.plugins.update(FlxG.elapsed);
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_PLUG_UPDATE);
+		#end
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_STATE_UPDATE);
+		#end
 		_state.tryUpdate(FlxG.elapsed);
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_STATE_UPDATE);
+		#end
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_CAM_UPDATE);
+		#end
 		FlxG.cameras.update(FlxG.elapsed);
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_CAM_UPDATE);
+		#end
+
 		FlxG.signals.postUpdate.dispatch();
 
 		#if FLX_DEBUG
@@ -985,6 +1039,10 @@ class FlxGame extends Sprite
 			_appliedFilters = desiredFilters;
 			filters = desiredFilters;
 		}
+
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_UPDATE);
+		#end
 	}
 
 	function updateElapsed():Void
@@ -1125,6 +1183,11 @@ class FlxGame extends Sprite
 	 */
 	function doDraw():Void
 	{
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_DRAW);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_PRE_DRAW);
+		#end
+
 		#if FLX_DEBUG
 		if (FlxG.debugger.visible)
 			ticks = getTicks();
@@ -1140,11 +1203,31 @@ class FlxGame extends Sprite
 			postProcesses[0].capture();
 		#end
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_PRE_DRAW);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_LOCK);
+		#end
+
 		FlxG.cameras.lock();
+
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_LOCK);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_PLUG_DRAW);
+		#end
 
 		FlxG.plugins.draw();
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_PLUG_DRAW);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_STATE_DRAW);
+		#end
+
 		_state.draw();
+
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_STATE_DRAW);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_CAM_RENDER);
+		#end
 
 		if (FlxG.renderTile)
 		{
@@ -1155,9 +1238,24 @@ class FlxGame extends Sprite
 			#end
 		}
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_CAM_RENDER);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_UNLOCK);
+		#end
+
 		FlxG.cameras.unlock();
 
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_UNLOCK);
+		FlxFrameProf.beginPhase(FlxFrameProf.PH_POST_DRAW);
+		#end
+
 		FlxG.signals.postDraw.dispatch();
+
+		#if (cpp && sys && SEIUN_PROF)
+		FlxFrameProf.endPhase(FlxFrameProf.PH_POST_DRAW);
+		FlxFrameProf.endPhase(FlxFrameProf.PH_DRAW);
+		#end
 
 		#if FLX_DEBUG
 		debugger.stats.flixelDraw(getTicks() - ticks);

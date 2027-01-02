@@ -11,6 +11,7 @@ import flixel.FlxSprite;
 import flixel.graphics.FlxGraphic;
 import flixel.graphics.atlas.FlxAtlas;
 import flixel.graphics.atlas.FlxNode;
+import flixel.graphics.frames.FlxFrame;
 import flixel.graphics.frames.FlxFramesCollection;
 import flixel.graphics.frames.FlxImageFrame;
 import flixel.math.FlxMath;
@@ -105,6 +106,11 @@ class FlxText extends FlxSprite
 	public var italic(get, set):Bool;
 
 	/**
+	 * Whether to use underlined text or not (`false` by default).
+	 */
+	public var underline(get, set):Bool;
+
+	/**
 	 * Whether to use word wrapping and multiline or not (`true` by default).
 	 */
 	public var wordWrap(get, set):Bool;
@@ -165,6 +171,12 @@ class FlxText extends FlxSprite
 	public var fieldWidth(get, set):Float;
 
 	/**
+	 * The height of the `TextField` object used for bitmap generation for this `FlxText` object.
+	 * Set to `0` or less to let the height be determined automatically.
+	 */
+	public var fieldHeight(get, set):Float;
+
+	/**
 	 * Whether the `fieldWidth` should be determined automatically. Requires `wordWrap` to be `false`.
 	 */
 	public var autoSize(get, set):Bool;
@@ -176,6 +188,7 @@ class FlxText extends FlxSprite
 	public var shadowOffset(default, null):FlxPoint;
 
 	var _defaultFormat:TextFormat;
+	var _autoHeight:Bool = true;
 	var _formatAdjusted:TextFormat;
 	var _formatRanges:Array<FlxTextFormatRange> = [];
 	var _font:String;
@@ -215,9 +228,42 @@ class FlxText extends FlxSprite
 	/** Page that owns `_pageCell`. */
 	var _page:FlxTextPage;
 
-	/** Scratch rectangle/point for copying a page cell back into a private bitmap. */
+	/** Scratch rectangle/point for copying between a page cell and a private bitmap. */
 	static var _pageCopy:Rectangle = new Rectangle();
 	static var _pageCopyAt:Point = new Point(0, 0);
+
+	/**
+	 * The bitmap this text owns, identified so a rebuild can tell it from a bitmap put under the
+	 * text from outside (`stampOnAtlas()`, the shared page): only its own may be drawn into and
+	 * re-framed (see `regenGraphic()`).
+	 */
+	var _texBitmap:BitmapData;
+
+	/**
+	 * How deep the frame's right and bottom edge is repeated into the rest of a larger bitmap
+	 * (see `extrudeFrameRing()`).
+	 */
+	static inline var EDGE_RING:Int = 2;
+
+	/** Scratch rectangle/point for `extrudeFrameRing()`. */
+	static var _edgeRect:Rectangle = new Rectangle();
+	static var _edgeAt:Point = new Point(0, 0);
+
+	/**
+	 * Bitmap size for a raster `w` x `h` device pixels: rounded up to a 64 x 16 grid. A text that
+	 * changes its width (a score, a percentage) then keeps its bitmap - and with it its texture and
+	 * its shader - for as long as it stays inside the bucket instead of creating all three on every
+	 * rebuild. The frame is what follows the text; the bitmap only ever grows.
+	 */
+	static inline function bucketWidth(w:Int):Int
+	{
+		return ((w + 63) >> 6) << 6;
+	}
+
+	static inline function bucketHeight(h:Int):Int
+	{
+		return ((h + 15) >> 4) << 4;
+	}
 
 
 
@@ -271,6 +317,9 @@ class FlxText extends FlxSprite
 	var _rasterBorderStyle:FlxTextBorderStyle = FlxTextBorderStyle.NONE;
 	var _rasterAlignment:FlxTextAlign = FlxTextAlign.LEFT;
 	var _rasterFieldW:Float = -1;
+	var _rasterUnderline:Bool = false;
+	/** Fixed field height of the previous raster, or -1 when the height was automatic. */
+	var _rasterFieldH:Float = -1;
 
 	/** Reused storage for the rectangle an incremental rebuild repaints. */
 	var _dirtyRect:Rectangle = new Rectangle();
@@ -351,6 +400,7 @@ class FlxText extends FlxSprite
 			_textCache = null;
 		}
 		textField = null;
+		_texBitmap = null;
 		_font = null;
 		_defaultFormat = null;
 		_formatAdjusted = null;
@@ -381,7 +431,18 @@ class FlxText extends FlxSprite
 	{
 		regenGraphic();
 
-		var node:FlxNode = atlas.addNode(graphic.bitmap, graphic.key);
+		var bitmap:BitmapData = graphic.bitmap;
+		if (bitmap != null && (bitmap.width != frameWidth || bitmap.height != frameHeight))
+		{
+			// The private bitmap can be larger than the text (see regenGraphic()); pack the text only.
+			// The node keeps the bitmap it was given, so this copy has to stay alive with it.
+			var frameOnly:BitmapData = new BitmapData(frameWidth, frameHeight, true, FlxColor.TRANSPARENT);
+			_pageCopy.setTo(0, 0, frameWidth, frameHeight);
+			frameOnly.copyPixels(bitmap, _pageCopy, _pageCopyAt);
+			bitmap = frameOnly;
+		}
+
+		var node:FlxNode = atlas.addNode(bitmap, graphic.key);
 		var result:Bool = (node != null);
 
 		if (node != null)
@@ -666,6 +727,7 @@ class FlxText extends FlxSprite
 		{
 			wordWrap = false;
 			autoSize = true;
+			_autoHeight = true;
 		}
 		else
 		{
@@ -681,6 +743,29 @@ class FlxText extends FlxSprite
 	function get_fieldWidth():Float
 	{
 		return (textField != null) ? textField.width : 0;
+	}
+
+	function get_fieldHeight():Float
+	{
+		return (textField != null) ? textField.height : 0;
+	}
+
+	function set_fieldHeight(value:Float):Float
+	{
+		if (textField == null)
+			return value;
+
+		if (value <= 0)
+		{
+			_autoHeight = true;
+		}
+		else
+		{
+			_autoHeight = false;
+			textField.height = value;
+		}
+		_regen = true;
+		return value;
 	}
 
 	function set_autoSize(value:Bool):Bool
@@ -701,8 +786,10 @@ class FlxText extends FlxSprite
 
 	function set_text(Text:String):String
 	{
+		#if SEIUN_PROF
 		if (!FlxTextProf.ready)
 			FlxTextProf.tryInit();
+		#end
 
 		// HUD code writes the same string over and over (the timer line is rewritten every
 		// frame but only changes once a second, the side counters are written whether they moved
@@ -712,8 +799,10 @@ class FlxText extends FlxSprite
 		// the slow path when someone poked `textField.text` directly.
 		if (textField != null && Text == text && textField.text == Text)
 		{
+			#if SEIUN_PROF
 			if (FlxTextProf.on)
 				FlxTextProf.skips++;
+			#end
 			return Text;
 		}
 
@@ -822,6 +911,21 @@ class FlxText extends FlxSprite
 		if (_defaultFormat.italic != value)
 		{
 			_defaultFormat.italic = value;
+			updateDefaultFormat();
+		}
+		return value;
+	}
+
+	inline function get_underline():Bool
+	{
+		return _defaultFormat.underline;
+	}
+
+	function set_underline(value:Bool):Bool
+	{
+		if (_defaultFormat.underline != value)
+		{
+			_defaultFormat.underline = value;
 			updateDefaultFormat();
 		}
 		return value;
@@ -989,12 +1093,14 @@ class FlxText extends FlxSprite
 		}
 
 
+		#if SEIUN_PROF
 		// Optional stage timers (FlxTextProf), driven by TextBenchState. When the flag is off
 		// this is one static read per rebuild plus one test per stage.
 		var profT0:Float = FlxTextProf.on ? FlxTextProf.now() : 0;
 		var profT:Float = profT0;
 		if (FlxTextProf.on)
 			FlxTextProf.beginRebuild();
+		#end
 
 		var oldWidth:Int = 0;
 		var oldHeight:Int = VERTICAL_GUTTER;
@@ -1018,19 +1124,25 @@ class FlxText extends FlxSprite
 		}
 		else if (graphic != null)
 		{
-			oldWidth = graphic.width;
-			oldHeight = graphic.height;
+			// The frame is the raster's size; the bitmap may be a larger bucket (see below).
+			oldWidth = frameWidth;
+			oldHeight = frameHeight;
 		}
 
+		#if SEIUN_PROF
 		if (FlxTextProf.on) profT = FlxTextProf.now();
+		#end
 		var newWidth:Float = textField.width;
-		// Account for gutter
-		var newHeight:Float = textField.textHeight + VERTICAL_GUTTER;
+		// Account for gutter. A fixed fieldHeight (see set_fieldHeight) is used as-is:
+		// the FieldWidth style gutter only belongs to the automatic height.
+		var newHeight:Float = _autoHeight ? (textField.textHeight + VERTICAL_GUTTER) : Math.ceil(textField.height);
+		#if SEIUN_PROF
 		if (FlxTextProf.on)
 		{
 			FlxTextProf.layout += FlxTextProf.now() - profT;
 			profT = FlxTextProf.now();
 		}
+		#end
 
 
 		// prevent text height from shrinking on flash if text == ""
@@ -1042,24 +1154,49 @@ class FlxText extends FlxSprite
 		var pixelWidth:Int = Std.int(Math.max(1, newWidth * _textRenderScale));
 		var pixelHeight:Int = Std.int(Math.max(1, newHeight * _textRenderScale));
 
-		// `fromPage` forces the reallocation: the page is never the size of this one text, and
-		// the rebuild has to start from a bitmap this text owns.
-		var realloc:Bool = fromPage || (oldWidth != pixelWidth || oldHeight != pixelHeight);
+		// A private bitmap is kept for as long as the new raster fits it. The bitmap, its texture
+		// and its shader are all created by `makeGraphic()` and die with the graphic, so a text that
+		// changes its width on every rebuild (a score, a percentage) used to pay for all three each
+		// time; now only the frame - the part of the bitmap that is shown - follows the text.
+		// Leaving the page forces a bitmap of this text's own, and a transparent border keeps the
+		// exact-size bitmap: that path clones it whole for its border pass (see `_borderPixels`).
+		var bitmap:BitmapData = (fromPage || graphic == null) ? null : graphic.bitmap;
+		var fits:Bool = (bitmap != null && bitmap == _texBitmap)
+			&& (_hasBorderAlpha ? (bitmap.width == pixelWidth && bitmap.height == pixelHeight)
+				: (bitmap.width >= pixelWidth && bitmap.height >= pixelHeight));
+
+		// `realloc` is a new bitmap; `resize` is a frame that has to be (re)pointed - which is
+		// also every rebuild whose pixels no longer land where the previous ones did.
+		var realloc:Bool = !fits;
+		var resize:Bool = realloc || frameWidth != pixelWidth || frameHeight != pixelHeight;
 
 		if (realloc)
 		{
 			// Need to generate a new buffer to store the text graphic.
 			// Bitmap pixels use the render scale; logical width/height stay unchanged.
 			var key:String = FlxG.bitmap.getUniqueKey("text");
-			makeGraphic(pixelWidth, pixelHeight, FlxColor.TRANSPARENT, false, key);
+			makeGraphic(_hasBorderAlpha ? pixelWidth : bucketWidth(pixelWidth),
+				_hasBorderAlpha ? pixelHeight : bucketHeight(pixelHeight), FlxColor.TRANSPARENT, false, key);
+			_texBitmap = graphic.bitmap;
+		}
 
-			// makeGraphic() resets size to the high-res bitmap; restore logical size.
-			width = newWidth;
-			height = newHeight;
+		if (resize)
+		{
+			// The frame is the top-left `pixelWidth x pixelHeight` of the bitmap, never the bucket.
+			if (realloc)
+				frames = FlxImageFrame.fromGraphic(graphic, FlxRect.get(0, 0, pixelWidth, pixelHeight));
+			else
+				resizeTextFrame(pixelWidth, pixelHeight);
 
 			if (_hasBorderAlpha && !fromPage)
 				_borderPixels = graphic.bitmap.clone();
-			textField.height = newHeight * 1.2;
+
+			// Setting the frame resets size to the pixel size; restore the logical size.
+			width = newWidth;
+			height = newHeight;
+
+			if (_autoHeight)
+				textField.height = newHeight * 1.2;
 			_flashRect.x = 0;
 			_flashRect.y = 0;
 			_flashRect.width = pixelWidth;
@@ -1084,15 +1221,17 @@ class FlxText extends FlxSprite
 				_borderPixels = graphic.bitmap.clone();
 		}
 
+		#if SEIUN_PROF
 		if (FlxTextProf.on && realloc)
 		{
 			FlxTextProf.alloc += FlxTextProf.now() - profT;
 			FlxTextProf.reallocs++;
 			profT = FlxTextProf.now();
 		}
+		#end
 
 		// C-2: the rectangle that actually has to be repainted (null = the whole bitmap)
-		var dirty:Rectangle = computeDirtyRect(migrated ? false : realloc, pixelWidth, pixelHeight);
+		var dirty:Rectangle = computeDirtyRect(migrated ? false : resize, pixelWidth, pixelHeight);
 
 		if (dirty == null)
 		{
@@ -1122,17 +1261,22 @@ class FlxText extends FlxSprite
 		}
 
 
+		#if SEIUN_PROF
 		if (FlxTextProf.on)
 		{
 			FlxTextProf.clear += FlxTextProf.now() - profT;
 			profT = FlxTextProf.now();
 		}
+		#end
 
 		if (textField != null && textField.text != null && textField.text.length > 0)
 		{
 			renderText(dirty);
 		}
 
+		extrudeFrameRing();
+
+		#if SEIUN_PROF
 		if (FlxTextProf.on)
 		{
 			FlxTextProf.render += FlxTextProf.now() - profT;
@@ -1140,11 +1284,100 @@ class FlxText extends FlxSprite
 			FlxTextProf.rebuilds++;
 			FlxTextProf.endRebuild(text == null ? 0 : text.length, text);
 		}
+		#end
 
 		_regen = false;
 		resetFrame();
 		rememberRaster(sig);
 
+	}
+
+	/**
+	 * Points the text's frame at the top-left `pixelWidth x pixelHeight` of the bitmap it already
+	 * owns, instead of creating a new graphic for it (see `regenGraphic()`).
+	 *
+	 * The frame belongs to a collection this text created for its own bitmap, so it is edited in
+	 * place: `FlxImageFrame.fromGraphic()` would register another collection on the graphic for
+	 * every size the text ever had. `frame = f` is what makes the sprite pick the change up (frame
+	 * size, the clip copy, the pixel rectangle) - the same work `set_frames()` does for a new
+	 * graphic, down to the origin being centred on the new frame.
+	 */
+	function resizeTextFrame(pixelWidth:Int, pixelHeight:Int):Void
+	{
+		var collection:FlxImageFrame = Std.downcast(frames, FlxImageFrame);
+		if (collection == null || collection.parent != graphic || collection.numFrames != 1)
+		{
+			frames = FlxImageFrame.fromGraphic(graphic, FlxRect.get(0, 0, pixelWidth, pixelHeight));
+			return;
+		}
+
+		var f:FlxFrame = collection.frames[0];
+		// Keep an owned rect: a weak rect is returned to the FlxRect pool by the next
+		// copyFrom()/copyTo() (FlxFrame.copyTo() does exactly that), so the collection's
+		// frame would later be overwritten by unrelated FlxRect.get() calls.
+		f.frame.set(0, 0, pixelWidth, pixelHeight);
+		f.frame = f.frame;
+		f.sourceSize.set(pixelWidth, pixelHeight);
+		frame = f;
+		centerOrigin();
+	}
+
+	/**
+	 * Repeats the frame's right and bottom edge into the rest of the bitmap.
+	 *
+	 * A texture is sampled with clamp-to-edge, so on a bitmap that is exactly the frame a bilinear
+	 * sample reaching past the edge gets the edge pixel again. The bitmap is usually larger than
+	 * the frame (see `bucketWidth()`), and such a sample would then blend in whatever the next
+	 * pixel over holds: stale text, or nothing. Repeating the edge `EDGE_RING` pixels deep makes the
+	 * larger bitmap sample exactly like the exact-size one, which is what keeps antialiased text
+	 * identical to the output of a per-size bitmap. Does nothing on an exact-size bitmap.
+	 */
+	function extrudeFrameRing():Void
+	{
+		var bitmap:BitmapData = graphic.bitmap;
+		var w:Int = frameWidth;
+		var h:Int = frameHeight;
+		var rx:Int = Std.int(Math.min(EDGE_RING, bitmap.width - w));
+		var ry:Int = Std.int(Math.min(EDGE_RING, bitmap.height - h));
+		if (rx <= 0 && ry <= 0)
+			return;
+
+		if (rx > 0)
+		{
+			_edgeRect.setTo(w - 1, 0, 1, h);
+			_edgeAt.y = 0;
+			for (i in 1...rx + 1)
+			{
+				_edgeAt.x = w - 1 + i;
+				bitmap.copyPixels(bitmap, _edgeRect, _edgeAt);
+			}
+		}
+
+		if (ry > 0)
+		{
+			_edgeRect.setTo(0, h - 1, w, 1);
+			_edgeAt.x = 0;
+			for (i in 1...ry + 1)
+			{
+				_edgeAt.y = h - 1 + i;
+				bitmap.copyPixels(bitmap, _edgeRect, _edgeAt);
+			}
+		}
+
+		// the corner block, where both edges repeat into each other's ring
+		if (rx > 0 && ry > 0)
+		{
+			_edgeRect.setTo(w - 1, h - 1, 1, 1);
+			for (i in 1...rx + 1)
+			{
+				_edgeAt.x = w - 1 + i;
+				for (j in 1...ry + 1)
+				{
+					_edgeAt.y = h - 1 + j;
+					bitmap.copyPixels(bitmap, _edgeRect, _edgeAt);
+				}
+			}
+		}
 	}
 
 	/**
@@ -1313,6 +1546,8 @@ class FlxText extends FlxSprite
 		sb.add(',');
 		sb.add(Std.string(f.italic));
 		sb.add(',');
+		sb.add(Std.string(f.underline));
+		sb.add(',');
 		sb.add(Std.string(f.leading));
 		sb.add(',');
 		sb.add(Std.string(f.align));
@@ -1333,6 +1568,8 @@ class FlxText extends FlxSprite
 		sb.add((shadowOffset != null) ? Std.string(shadowOffset.y) : "0");
 		sb.add('|');
 		sb.add(Std.string(textField.width));
+		sb.add(',');
+		sb.add(_autoHeight ? 'auto' : Std.string(textField.height));
 		sb.add(',');
 		sb.add(Std.string(textField.multiline));
 		sb.add(',');
@@ -1360,6 +1597,8 @@ class FlxText extends FlxSprite
 				sb.add(Std.string(textFormat.bold));
 				sb.add(',');
 				sb.add(Std.string(textFormat.italic));
+				sb.add(',');
+				sb.add(Std.string(textFormat.underline));
 				sb.add(',');
 				sb.add(Std.string(textFormat.leading));
 				sb.add(',');
@@ -1408,8 +1647,12 @@ class FlxText extends FlxSprite
 		if (source == null)
 			return;
 
+		// The bitmap may be a larger bucket (see regenGraphic()); the cell holds the frame only.
+		var srcW:Int = frameWidth;
+		var srcH:Int = frameHeight;
+
 		var page:FlxTextPage = FlxTextPage.get();
-		var cell:FlxRect = page.acquire(source.width, source.height);
+		var cell:FlxRect = page.acquire(srcW, srcH);
 
 		if (cell == null)
 		{
@@ -1417,7 +1660,7 @@ class FlxText extends FlxSprite
 			// and therefore still one batch for every line that lands on it.
 			page = FlxTextPage.next();
 			if (page != null)
-				cell = page.acquire(source.width, source.height);
+				cell = page.acquire(srcW, srcH);
 		}
 
 		if (cell == null)
@@ -1428,22 +1671,23 @@ class FlxText extends FlxSprite
 			return;
 		}
 
-		var pageFrames:FlxImageFrame = FlxImageFrame.fromGraphic(page.graphic, FlxRect.get(cell.x, cell.y, source.width, source.height));
+		var pageFrames:FlxImageFrame = FlxImageFrame.fromGraphic(page.graphic, FlxRect.get(cell.x, cell.y, srcW, srcH));
 		if (pageFrames == null)
 		{
 			page.release(cell);
 			return;
 		}
 
-		page.blit(cell, source);
+		_pageCopy.setTo(0, 0, srcW, srcH);
+		page.blit(cell, source, _pageCopy);
 
 		// Take the cell first, and only then read the size: `width`/`height` re-enter
 		// `regenGraphic()` through their getters, which would stamp this text again from inside
 		// its own stamp (and fill the page with copies of the same bitmap).
 		_page = page;
 		_pageCell = cell;
-		_pageW = source.width;
-		_pageH = source.height;
+		_pageW = srcW;
+		_pageH = srcH;
 		_borderPixels = FlxDestroyUtil.dispose(_borderPixels);
 
 		// Setting `frames` resets the sprite's size to the frame size, which is the bitmap size
@@ -1506,12 +1750,14 @@ class FlxText extends FlxSprite
 		_rasterSize = f.size;
 		_rasterColor = f.color;
 		_rasterLeading = f.leading;
+		_rasterUnderline = f.underline;
 		_rasterBorderColor = borderColor;
 		_rasterBorderSize = borderSize;
 		_rasterBorderQuality = borderQuality;
 		_rasterBorderStyle = borderStyle;
 		_rasterAlignment = alignment;
 		_rasterFieldW = textField.width;
+		_rasterFieldH = _autoHeight ? -1 : textField.height;
 		_rasterSig = (sig != null) ? sig : contentSignature();
 		_rasterAt = uptimeMs();
 	}
@@ -1545,9 +1791,11 @@ class FlxText extends FlxSprite
 		var f:TextFormat = _defaultFormat;
 		if (_rasterFont != Std.string(f.font) || _rasterAlign != Std.string(f.align)) return null;
 		if (_rasterSize != f.size || _rasterColor != f.color || _rasterLeading != f.leading) return null;
+		if (_rasterUnderline != f.underline) return null;
 		if (_rasterBorderColor != borderColor || _rasterBorderSize != borderSize || _rasterBorderQuality != borderQuality) return null;
 		if (_rasterBorderStyle != borderStyle || _rasterAlignment != alignment) return null;
 		if (_rasterFieldW != textField.width) return null;
+		if (_rasterFieldH != (_autoHeight ? -1 : textField.height)) return null;
 
 		// the stamp offsets have to be the ones the previous rebuild used
 		borderOffsetsFor(_textRenderScale);
@@ -1713,9 +1961,12 @@ class FlxText extends FlxSprite
 		copyTextFormat(_defaultFormat, _formatAdjusted);
 
 		var s:Float = _textRenderScale;
+		#if SEIUN_PROF
 		var profT:Float = FlxTextProf.on ? FlxTextProf.now() : 0;
+		#end
 		if (borderStyle == NONE || _hasBorderAlpha)
 		{
+			#if SEIUN_PROF
 			if (FlxTextProf.on)
 			{
 				renderTextHistorical();
@@ -1725,6 +1976,9 @@ class FlxText extends FlxSprite
 			{
 				renderTextHistorical();
 			}
+			#else
+			renderTextHistorical();
+			#end
 			return;
 		}
 
@@ -1773,20 +2027,26 @@ class FlxText extends FlxSprite
 			_matrix.d = s;
 			_matrix.tx = -bx;
 			_matrix.ty = -by;
+			#if SEIUN_PROF
 			if (FlxTextProf.on) profT = FlxTextProf.now();
+			#end
 			cache.draw(textField, _matrix);
+			#if SEIUN_PROF
 			if (FlxTextProf.on)
 			{
 				FlxTextProf.raster += FlxTextProf.now() - profT;
 				profT = FlxTextProf.now();
 			}
+			#end
 
 			FlxTextStamp.begin(bd, cache, clip);
 			FlxTextStamp.border(borderOffsetsFor(s), bx, by);
 
 			FlxTextStamp.fill(fillColor, bx, by);
 			FlxTextStamp.end();
+			#if SEIUN_PROF
 			if (FlxTextProf.on) FlxTextProf.stamp += FlxTextProf.now() - profT;
+			#end
 			return;
 		}
 
@@ -1798,11 +2058,13 @@ class FlxText extends FlxSprite
 		_matrix.tx = -bx;
 		_matrix.ty = -by;
 		cache.draw(textField, _matrix);
+		#if SEIUN_PROF
 		if (FlxTextProf.on)
 		{
 			FlxTextProf.raster += FlxTextProf.now() - profT;
 			profT = FlxTextProf.now();
 		}
+		#end
 
 		// 2) the border itself: plain bitmap blits at the offsets the old loop used
 		var offsets:Array<Float> = borderOffsetsFor(s);
@@ -1826,7 +2088,9 @@ class FlxText extends FlxSprite
 		if (borderStyle == SHADOW)
 			m.translate(-shadowOffset.x * borderSize, -shadowOffset.y * borderSize);
 		drawTextFieldTo(bd, clip);
+		#if SEIUN_PROF
 		if (FlxTextProf.on) FlxTextProf.stamp += FlxTextProf.now() - profT;
+		#end
 	}
 
 	/** The pre-existing render pass, kept for transparent borders and as the benchmark baseline. */
@@ -1965,6 +2229,7 @@ class FlxText extends FlxSprite
 		to.font = from.font;
 		to.bold = from.bold;
 		to.italic = from.italic;
+		to.underline = from.underline;
 		to.size = from.size;
 		to.color = from.color;
 		to.leading = from.leading;
@@ -2019,10 +2284,11 @@ class FlxTextFormat
 	 * @param   Bold          Whether the text should be bold (must be supported by the font). `false` by default.
 	 * @param   Italic        Whether the text should be in italics (must be supported by the font). Only works on Flash. `false` by default.
 	 * @param   BorderColor   Border color, in `0xAARRGGBB` format. By default, no border (`null` / transparent).
+	 * @param   Underline     Whether the text should be underlined. `false` by default.
 	 */
-	public function new(?FontColor:FlxColor, ?Bold:Bool, ?Italic:Bool, ?BorderColor:FlxColor)
+	public function new(?FontColor:FlxColor, ?Bold:Bool, ?Italic:Bool, ?BorderColor:FlxColor, ?Underline:Bool)
 	{
-		format = new TextFormat(null, null, FontColor, Bold, Italic);
+		format = new TextFormat(null, null, FontColor, Bold, Italic, Underline);
 		borderColor = BorderColor == null ? FlxColor.TRANSPARENT : BorderColor;
 	}
 

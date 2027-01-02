@@ -54,6 +54,43 @@ class FlxAngle
 	public static var TO_RAD(get, never):Float;
 
 	/**
+	 * Calculates the angle from (0, 0) to (x, y), in radians
+	 * @param x The x distance from the origin
+	 * @param y The y distance from the origin
+	 * @return The angle in radians between -PI to PI
+	 */
+	public static function radiansFromOrigin(x:Float, y:Float):Float
+	{
+		return angleFromOrigin(x, y, false);
+	}
+
+	/**
+	 * Calculates the angle from (0, 0) to (x, y), in degrees
+	 * @param x The x distance from the origin
+	 * @param y The y distance from the origin
+	 * @return The angle in degrees between -180 to 180
+	 */
+	public static function degreesFromOrigin(x:Float, y:Float):Float
+	{
+		return angleFromOrigin(x, y, true);
+	}
+
+	/**
+	 * Calculates the angle from (0, 0) to (x, y)
+	 * @param x         The x distance from the origin
+	 * @param y         The y distance from the origin
+	 * @param asDegrees If true, it gives the value in degrees
+	 * @return The angle, either in degrees, between -180 and 180 or in radians, between -PI and PI
+	 */
+	public static function angleFromOrigin(x:Float, y:Float, asDegrees:Bool = false):Float
+	{
+		return if (asDegrees)
+				Math.atan2(y, x) * TO_DEG;
+			else
+				Math.atan2(y, x);
+	}
+
+	/**
 	 * Keeps an angle value between -180 and +180 by wrapping it
 	 * e.g an angle of +270 will be converted to -90
 	 * Should be called whenever the angle is updated on a FlxSprite to stop it from going insane.
@@ -114,6 +151,32 @@ class FlxAngle
 	}
 
 	/**
+	 * Find the angle (in degrees) between the two FlxSprite, taking their x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	SpriteA		The FlxSprite to test from
+	 * @param	SpriteB		The FlxSprite to test to
+	 * @return	The angle in degrees
+	 */
+	public static function degreesBetween(SpriteA:FlxSprite, SpriteB:FlxSprite):Float
+	{
+		return angleBetween(SpriteA, SpriteB, true);
+	}
+
+	/**
+	 * Find the angle (in radians) between the two FlxSprite, taking their x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	SpriteA		The FlxSprite to test from
+	 * @param	SpriteB		The FlxSprite to test to
+	 * @return	The angle in radians
+	 */
+	public static function radiansBetween(SpriteA:FlxSprite, SpriteB:FlxSprite):Float
+	{
+		return angleBetween(SpriteA, SpriteB, false);
+	}
+
+	/**
 	 * Find the angle (in radians) between an FlxSprite and an FlxPoint. The source sprite takes its x/y and origin into account.
 	 * The angle is calculated in clockwise positive direction (down = 90 degrees positive, right = 0 degrees positive, up = 90 degrees negative)
 	 *
@@ -133,6 +196,34 @@ class FlxAngle
 			return asDegrees(Math.atan2(dy, dx));
 		else
 			return Math.atan2(dy, dx);
+	}
+
+	/**
+	 * Find the angle (in degrees) between an FlxSprite and an FlxPoint.
+	 * The source sprite takes its x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	Sprite		The FlxSprite to test from
+	 * @param	Target		The FlxPoint to angle the FlxSprite towards
+	 * @return	The angle in degrees
+	 */
+	public static function degreesBetweenPoint(Sprite:FlxSprite, Target:FlxPoint):Float
+	{
+		return angleBetweenPoint(Sprite, Target, true);
+	}
+
+	/**
+	 * Find the angle (in radians) between an FlxSprite and an FlxPoint.
+	 * The source sprite takes its x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	Sprite		The FlxSprite to test from
+	 * @param	Target		The FlxPoint to angle the FlxSprite towards
+	 * @return	The angle in radians
+	 */
+	public static function radiansBetweenPoint(Sprite:FlxSprite, Target:FlxPoint):Float
+	{
+		return angleBetweenPoint(Sprite, Target, false);
 	}
 
 	#if FLX_MOUSE
@@ -162,6 +253,32 @@ class FlxAngle
 		else
 			return Math.atan2(dy, dx);
 	}
+	
+	/**
+	 * Find the angle (in degrees) between an FlxSprite and the mouse,
+	 * taking their **screen** x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	Object		The FlxObject to test from
+	 * @return	The angle in degrees
+	 */
+	public static function degreesBetweenMouse(Object:FlxObject):Float
+	{
+		return angleBetweenMouse(Object, true);
+	}
+
+	/**
+	 * Find the angle (in radians) between an FlxSprite and the mouse,
+	 * taking their **screen** x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	Object		The FlxObject to test from
+	 * @return	The angle in radians
+	 */
+	public static function radiansBetweenMouse(Object:FlxObject):Float
+	{
+		return angleBetweenMouse(Object, false);
+	}
 	#end
 
 	#if FLX_TOUCH
@@ -188,6 +305,34 @@ class FlxAngle
 			return asDegrees(Math.atan2(dy, dx));
 		else
 			return Math.atan2(dy, dx);
+	}
+	
+	/**
+	 * Find the angle (in degrees) between an FlxSprite and a FlxTouch,
+	 * taking their **screen** x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	Object		The FlxObject to test from
+	 * @param	Touch		The FlxTouch to test to
+	 * @return	The angle in degrees
+	 */
+	public static function degreesBetweenTouch(Object:FlxObject, Touch:FlxTouch):Float
+	{
+		return angleBetweenTouch(Object, Touch, true);
+	}
+
+	/**
+	 * Find the angle (in radians) between an FlxSprite and a FlxTouch,
+	 * taking their **screen** x/y and origin into account.
+	 * @since 5.0.0
+	 *
+	 * @param	Object		The FlxObject to test from
+	 * @param	Touch		The FlxTouch to test to
+	 * @return	The angle in radians
+	 */
+	public static function radiansBetweenTouch(Object:FlxObject, Touch:FlxTouch):Float
+	{
+		return angleBetweenTouch(Object, Touch, false);
 	}
 	#end
 

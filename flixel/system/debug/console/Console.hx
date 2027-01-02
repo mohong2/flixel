@@ -301,6 +301,67 @@ class Console extends Window
 	}
 
 	/**
+	 * Removes an object or function from the command registry.
+	 *
+	 * @param   alias  The alias to remove.
+	 * @since 5.4.0
+	 */
+	public function removeByAlias(alias:String)
+	{
+		registeredObjects.remove(alias);
+		registeredFunctions.remove(alias);
+		#if hscript
+		ConsoleUtil.removeByAlias(alias);
+		#end
+	}
+
+	/**
+	 * Removes an object from the command registry by searching through the list.
+	 *
+	 * Note: `removeByAlias` is more performant.
+	 *
+	 * @param   object  The object to remove.
+	 * @since 5.4.0
+	 */
+	public function removeObject(object:Dynamic)
+	{
+		for (alias in registeredObjects.keys())
+		{
+			if (registeredObjects[alias] == object)
+			{
+				registeredObjects.remove(alias);
+				#if hscript
+				ConsoleUtil.removeByAlias(alias);
+				#end
+				break;
+			}
+		}
+	}
+
+	/**
+	 * Removes a function from the command registry by searching through the list.
+	 *
+	 * Note: `removeByAlias` is more performant.
+	 *
+	 * @param   func  The object to remove.
+	 * @since 5.4.0
+	 */
+	public function removeFunction(func:Dynamic)
+	{
+		for (alias in registeredFunctions.keys())
+		{
+			if (registeredFunctions[alias] == func)
+			{
+				registeredFunctions.remove(alias);
+				#if hscript
+				ConsoleUtil.removeByAlias(alias);
+				#end
+				break;
+			}
+		}
+	}
+
+	/**
 	 * Register a new class to use in any command.
 	 *
 	 * @param	cl	The class to register.
@@ -308,6 +369,17 @@ class Console extends Window
 	public inline function registerClass(cl:Class<Dynamic>)
 	{
 		registerObject(FlxStringUtil.getClassName(cl, true), cl);
+	}
+
+	/**
+	 * Removes a class from the command registry.
+	 *
+	 * @param   c  The class to remove.
+	 * @since 5.4.0
+	 */
+	public function removeClass(c:Class<Dynamic>)
+	{
+		removeByAlias(FlxStringUtil.getClassName(c, true));
 	}
 
 	/**
@@ -319,6 +391,17 @@ class Console extends Window
 	public inline function registerEnum(e:Enum<Dynamic>)
 	{
 		registerObject(FlxStringUtil.getEnumName(e, true), e);
+	}
+
+	/**
+	 * Removes an enum from the command registry.
+	 *
+	 * @param   e  The enum to remove.
+	 * @since 5.4.0
+	 */
+	public function removeEnum(e:Enum<Dynamic>):Void
+	{
+		removeByAlias(FlxStringUtil.getEnumName(e, true));
 	}
 
 	override public function destroy()

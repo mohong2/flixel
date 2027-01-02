@@ -130,6 +130,12 @@ class FlxG
 	public static var timeScale:Float = 1;
 
 	/**
+	 * How fast or slow animations should pass in the game; default is `1.0`.
+	 * @since 5.5.0
+	 */
+	public static var animationTimeScale:Float = 1.0;
+
+	/**
 	 * How many times the quad tree should divide the world on each axis.
 	 * Generally, sparse collisions can have fewer divisons,
 	 * while denser collision activity usually profits from more. Default value is `6`.
@@ -417,7 +423,17 @@ class FlxG
 	public static inline function switchState(nextState:FlxState):Void
 	{
 		if (state.switchTo(nextState))
-			game._requestedState = nextState;
+		{
+			// 5.x: the actual switch happens when the current state calls onOutroComplete.
+			// The default startOutro() calls it synchronously, so states that do not override
+			// it switch exactly as before; overriding startOutro() lets a state delay the switch.
+			var stateOnCall:FlxState = state;
+			state.startOutro(function()
+			{
+				if (state == stateOnCall)
+					game._requestedState = nextState;
+			});
+		}
 	}
 
 	/**
@@ -726,6 +742,7 @@ class FlxG
 		autoPause = true;
 		fixedTimestep = true;
 		timeScale = 1.0;
+		animationTimeScale = 1.0;
 		elapsed = 0;
 		maxElapsed = 0.1;
 		worldBounds.set(-10, -10, width + 20, height + 20);

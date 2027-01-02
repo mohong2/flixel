@@ -220,13 +220,21 @@ class FlxTextPage
 	/**
 	 * Copies a finished text bitmap into a cell. The cell is cleared first only when it is
 	 * larger than the bitmap, so the copy does not pay for a full-page clear on the common path.
+	 *
+	 * @param   cell     The cell to copy into, as returned by `acquire()`.
+	 * @param   source   The text bitmap.
+	 * @param   srcRect  The part of `source` that is the text, when the bitmap is larger than it
+	 *                   (see `FlxText.regenGraphic()`); `null` copies the whole bitmap.
 	 */
-	public function blit(cell:FlxRect, source:BitmapData):Void
+	public function blit(cell:FlxRect, source:BitmapData, ?srcRect:Rectangle):Void
 	{
 		if (cell == null || source == null || bitmap == null)
 			return;
 
-		if (cell.width > source.width || cell.height > source.height)
+		if (srcRect == null)
+			srcRect = source.rect;
+
+		if (cell.width > srcRect.width || cell.height > srcRect.height)
 		{
 			_rect.setTo(cell.x, cell.y, cell.width, cell.height);
 			bitmap.fillRect(_rect, FlxColor.TRANSPARENT);
@@ -234,7 +242,7 @@ class FlxTextPage
 
 		_point.x = cell.x;
 		_point.y = cell.y;
-		bitmap.copyPixels(source, source.rect, _point);
+		bitmap.copyPixels(source, srcRect, _point);
 	}
 
 	function grow(newWidth:Int, newHeight:Int):Void

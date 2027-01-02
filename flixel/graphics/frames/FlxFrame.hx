@@ -83,6 +83,11 @@ class FlxFrame implements IFlxDestroyable
 	public var offset(default, null):FlxPoint;
 
 	/**
+	 * The duration of this frame in seconds. If 0, the anim controller will decide the duration
+	 */
+	public var duration:Float = 0;
+
+	/**
 	 * The type of this frame.
 	 */
 	public var type:FlxFrameType;

@@ -836,6 +836,68 @@ class FlxTypedSpriteGroup<T:FlxSprite> extends FlxSprite
 	}
 
 	/**
+	 * Returns the left-most position of the left-most member.
+	 * If there are no members, x is returned.
+	 *
+	 * @since 5.0.0
+	 */
+	public function findMinX():Float
+	{
+		return length == 0 ? x : findMinXHelper();
+	}
+
+	function findMinXHelper():Float
+	{
+		var value = Math.POSITIVE_INFINITY;
+		for (member in _sprites)
+		{
+			if (member == null)
+				continue;
+
+			var minX:Float;
+			if (member.flixelType == SPRITEGROUP)
+				minX = (cast member:FlxSpriteGroup).findMinX();
+			else
+				minX = member.x;
+
+			if (minX < value)
+				value = minX;
+		}
+		return value;
+	}
+
+	/**
+	 * Returns the right-most position of the right-most member.
+	 * If there are no members, x is returned.
+	 *
+	 * @since 5.0.0
+	 */
+	public function findMaxX():Float
+	{
+		return length == 0 ? x : findMaxXHelper();
+	}
+
+	function findMaxXHelper():Float
+	{
+		var value = Math.NEGATIVE_INFINITY;
+		for (member in _sprites)
+		{
+			if (member == null)
+				continue;
+
+			var maxX:Float;
+			if (member.flixelType == SPRITEGROUP)
+				maxX = (cast member:FlxSpriteGroup).findMaxX();
+			else
+				maxX = member.x + member.width;
+
+			if (maxX > value)
+				value = maxX;
+		}
+		return value;
+	}
+	
+	/**
 	 * This functionality isn't supported in SpriteGroup
 	 */
 	override function set_height(Value:Float):Float
@@ -866,6 +928,68 @@ class FlxTypedSpriteGroup<T:FlxSprite> extends FlxSprite
 				minY = minMemberY;
 		}
 		return maxY - minY;
+	}
+
+	/**
+	 * Returns the top-most position of the top-most member.
+	 * If there are no members, y is returned.
+	 *
+	 * @since 5.0.0
+	 */
+	public function findMinY():Float
+	{
+		return length == 0 ? y : findMinYHelper();
+	}
+
+	function findMinYHelper():Float
+	{
+		var value = Math.POSITIVE_INFINITY;
+		for (member in _sprites)
+		{
+			if (member == null)
+				continue;
+
+			var minY:Float;
+			if (member.flixelType == SPRITEGROUP)
+				minY = (cast member:FlxSpriteGroup).findMinY();
+			else
+				minY = member.y;
+
+			if (minY < value)
+				value = minY;
+		}
+		return value;
+	}
+
+	/**
+	 * Returns the top-most position of the top-most member.
+	 * If there are no members, y is returned.
+	 *
+	 * @since 5.0.0
+	 */
+	public function findMaxY():Float
+	{
+		return length == 0 ? y : findMaxYHelper();
+	}
+
+	function findMaxYHelper():Float
+	{
+		var value = Math.NEGATIVE_INFINITY;
+		for (member in _sprites)
+		{
+			if (member == null)
+				continue;
+
+			var maxY:Float;
+			if (member.flixelType == SPRITEGROUP)
+				maxY = (cast member:FlxSpriteGroup).findMaxY();
+			else
+				maxY = member.y + member.height;
+
+			if (maxY > value)
+				value = maxY;
+		}
+		return value;
 	}
 
 	// GROUP FUNCTIONS

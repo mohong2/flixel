@@ -47,6 +47,49 @@ class ConsoleFrontEnd
 	}
 
 	/**
+	 * Removes an object from the command registry.
+	 *
+	 * Note: `removeByAlias` is more performant, as this method searches the list for the object.
+	 *
+	 * @param   object  The object to remove.
+	 * @since 5.4.0
+	 */
+	public function removeObject(object:Dynamic):Void
+	{
+		#if FLX_DEBUG
+		FlxG.game.debugger.console.removeObject(object);
+		#end
+	}
+
+	/**
+	 * Removes a function from the command registry.
+	 *
+	 * Note: `removeByAlias` is more performant, as this method searches the list for the function.
+	 *
+	 * @param   func  The object to remove.
+	 * @since 5.4.0
+	 */
+	public function removeFunction(func:Dynamic):Void
+	{
+		#if FLX_DEBUG
+		FlxG.game.debugger.console.removeFunction(func);
+		#end
+	}
+	
+	/**
+	 * Removes an alias from the command registry.
+	 *
+	 * @param   alias  The alias to remove.
+	 * @since 5.4.0
+	 */
+	public function removeByAlias(alias:String):Void
+	{
+		#if FLX_DEBUG
+		FlxG.game.debugger.console.removeByAlias(alias);
+		#end
+	}
+
+	/**
 	 * Register a new class to use in any command.
 	 *
 	 * @param	cl	The class to register.
@@ -55,6 +98,19 @@ class ConsoleFrontEnd
 	{
 		#if FLX_DEBUG
 		FlxG.game.debugger.console.registerClass(cl);
+		#end
+	}
+
+	/**
+	 * Removes a class from the command registry.
+	 *
+	 * @param   c  The class to remove.
+	 * @since 5.4.0
+	 */
+	public function removeClass(c:Class<Dynamic>):Void
+	{
+		#if FLX_DEBUG
+		FlxG.game.debugger.console.removeClass(c);
 		#end
 	}
 
@@ -68,6 +124,19 @@ class ConsoleFrontEnd
 	{
 		#if FLX_DEBUG
 		FlxG.game.debugger.console.registerEnum(e);
+		#end
+	}
+
+	/**
+	 * Removes an enum from the command registry.
+	 *
+	 * @param   e  The enum to remove.
+	 * @since 5.4.0
+	 */
+	public function removeEnum(e:Enum<Dynamic>):Void
+	{
+		#if FLX_DEBUG
+		FlxG.game.debugger.console.removeEnum(e);
 		#end
 	}
 

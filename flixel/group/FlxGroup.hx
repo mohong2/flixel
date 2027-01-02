@@ -458,6 +458,122 @@ class FlxTypedGroup<T:FlxBasic> extends FlxBasic
 	}
 
 	/**
+	 * Searches for, and returns the first member that satisfies the function.
+	 * @param   func  The function that tests the members
+	 * @since 5.4.0
+	 */
+	public function getFirst(func:T->Bool):Null<T>
+	{
+		return getFirstHelper(func);
+	}
+
+	inline function getFirstHelper(func:T->Bool):Null<T>
+	{
+		var result:T = null;
+		for (basic in members)
+		{
+			if (basic != null && func(basic))
+			{
+				result = basic;
+				break;
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Searches for, and returns the last member that satisfies the function.
+	 * @param   func  The function that tests the members
+	 * @since 5.4.0
+	 */
+	public function getLast(func:T->Bool):Null<T>
+	{
+		var result:T = null;
+		var i = members.length;
+		while (i-- > 0)
+		{
+			final basic = members[i];
+			if (basic != null && func(basic))
+			{
+				result = basic;
+				break;
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Searches for, and returns the index of the first member that satisfies the function.
+	 * @param   func  The function that tests the members
+	 * @since 5.4.0
+	 */
+	public function getFirstIndex(func:T->Bool):Int
+	{
+		var result = -1;
+		for (i in 0...members.length)
+		{
+			final basic = members[i];
+			if (basic != null && func(basic))
+			{
+				result = i;
+				break;
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Searches for, and returns the index of the last member that satisfies the function.
+	 * @param   func  The function that tests the members
+	 * @since 5.4.0
+	 */
+	public function getLastIndex(func:T->Bool):Int
+	{
+		var result = -1;
+		var i = members.length;
+		while (i-- > 0)
+		{
+			final basic = members[i];
+			if (basic != null && func(basic))
+			{
+				result = i;
+				break;
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Tests whether any member satisfies the function.
+	 * @param   func  The function that tests the members
+	 * @since 5.4.0
+	 */
+	public function any(func:T->Bool):Bool
+	{
+		for (basic in members)
+		{
+			if (basic != null && func(basic))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Tests whether every member satisfies the function.
+	 * @param   func  The function that tests the members
+	 * @since 5.4.0
+	 */
+	public function every(func:T->Bool):Bool
+	{
+		for (basic in members)
+		{
+			if (basic != null && !func(basic))
+				return false;
+		}
+		return true;
+	}
+	
+	/**
 	 * Call this function to retrieve the first object with `exists == false` in the group.
 	 * This is handy for recycling in general, e.g. respawning enemies.
 	 *
@@ -667,40 +783,48 @@ class FlxTypedGroup<T:FlxBasic> extends FlxBasic
 	}
 
 	/**
-	 * Calls `kill()` on the group's `members` and then on the group itself.
-	 * You can revive this group later via `revive()` after this.
+	 * Calls `kill()` on the group's unkilled `members`. Revive them via `reviveMembers()`.
+	 * @since 5.4.0
 	 */
-	override public function kill():Void
+	public function killMembers():Void
 	{
-		var i:Int = 0;
-		var basic:FlxBasic = null;
-
-		while (i < length)
+		for (basic in members)
 		{
-			basic = members[i++];
-
 			if (basic != null && basic.exists)
 				basic.kill();
 		}
+	}
+
+	/**
+	 * Calls `killMembers()` and then kills the group itself.
+	 * Revive this group via `revive()`.
+	 */
+	override public function kill():Void
+	{
+		killMembers();
 
 		super.kill();
 	}
 
 	/**
-	 * Calls `revive()` on the group's members and then on the group itself.
+	 * Calls `revive()` on the group's killed members and then on the group itself.
+	 * @since 5.4.0
 	 */
-	override public function revive():Void
+	public function reviveMembers():Void
 	{
-		var i:Int = 0;
-		var basic:FlxBasic = null;
-
-		while (i < length)
+		for (basic in members)
 		{
-			basic = members[i++];
-
 			if (basic != null && !basic.exists)
 				basic.revive();
 		}
+	}
+
+	/**
+	 * Calls `reviveMembers()` and then revives the group itself.
+	 */
+	override public function revive():Void
+	{
+		reviveMembers();
 
 		super.revive();
 	}

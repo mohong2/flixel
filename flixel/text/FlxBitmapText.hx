@@ -199,11 +199,27 @@ class FlxBitmapText extends FlxSprite
 	 * Warning: The default font may work incorrectly on HTML5
 	 * and is utterly unreliable on Brave Browser with shields up.
 	 * 
-	 * @param 	font	Optional parameter for component's font prop
+	 * @param   x     The initial X position of the text.
+	 * @param   y     The initial Y position of the text.
+	 * @param   text  The text to display.
+	 * @param   font  Optional parameter for component's font prop
 	 */
-	public function new(?font:FlxBitmapFont)
+	public function new(?x:Dynamic = 0.0, ?y = 0.0, text = "", ?font:FlxBitmapFont)
 	{
-		super();
+		// backwards compatibility: the constructor used to be `new(?font:FlxBitmapFont)`,
+		// so treat a `FlxBitmapFont` passed as the first argument as the font
+		if (Std.isOfType(x, FlxBitmapFont))
+		{
+			if (font == null)
+				font = cast x;
+			x = 0.0;
+		}
+		else if (x == null)
+		{
+			x = 0.0;
+		}
+		
+		super(x, y);
 
 		width = fieldWidth = 2;
 		alpha = 1;
@@ -223,6 +239,8 @@ class FlxBitmapText extends FlxSprite
 			textDrawData = [];
 			borderDrawData = [];
 		}
+		
+		this.text = text;
 	}
 
 	/**
@@ -1124,7 +1142,7 @@ class FlxBitmapText extends FlxSprite
 		}
 		else if (FlxG.renderTile)
 		{
-			textData.length = 0;
+			textData.splice(0, textData.length);
 		}
 
 		_fieldWidth = frameWidth;
@@ -1367,8 +1385,8 @@ class FlxBitmapText extends FlxSprite
 			}
 			else
 			{
-				textDrawData.length = 0;
-				borderDrawData.length = 0;
+				textDrawData.splice(0, textDrawData.length);
+				borderDrawData.splice(0, borderDrawData.length);
 			}
 
 			width = frameWidth;
@@ -1826,7 +1844,7 @@ class FlxBitmapText extends FlxSprite
 		if (_linesWidth == null || _linesWidth.length != numLines)
 			_linesWidth = [];
 		else
-			_linesWidth.length = 0;
+			_linesWidth = [];
 
 		for (i in 0...numLines)
 		{

@@ -177,6 +177,20 @@ class FlxState extends FlxGroup
 	}
 
 	/**
+	 * Called from `FlxG.switchState()`, when `onOutroComplete` is called, the actual state
+	 * switching will happen.
+	 *
+	 * Note: Calling `super.startOutro(onOutroComplete)` will call `onOutroComplete`.
+	 *
+	 * @param   onOutroComplete  Called when the outro is complete.
+	 * @since 5.3.0
+	 */
+	public function startOutro(onOutroComplete:()->Void):Void
+	{
+		onOutroComplete();
+	}
+
+	/**
 	 * This method is called after the game loses focus.
 	 * Can be useful for third party libraries, such as tweening engines.
 	 */

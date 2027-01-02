@@ -4,13 +4,17 @@ package flixel.text;
 import lime.system.System as LimeSystem;
 #end
 
+#if SEIUN_PROF
 /**
  * Per-stage timers for `FlxText` rebuilds.
  *
- * Off by default. Turning it on costs four clock reads per rebuild, which is nothing next to the
- * rebuild itself, so the numbers stay honest; `TextBenchState` (`SEIUN_TEXT_BENCH=1`) drives a
- * fixed set of texts through it and reports percentiles, so a change to the text pipeline can be
- * checked against a recorded baseline instead of by feel.
+ * Compiled in only when the app is built with `-D SEIUN_PROF`; a normal (player) build contains
+ * neither this class nor the `FlxText` call sites, so it pays nothing for the timers. In a
+ * profiler build they are still off by default: turning `on` on costs four clock reads per
+ * rebuild, which is nothing next to the rebuild itself, so the numbers stay honest;
+ * `TextBenchState` (`SEIUN_TEXT_BENCH=1`) drives a fixed set of texts through it and reports
+ * percentiles, so a change to the text pipeline can be checked against a recorded baseline
+ * instead of by feel.
  *
  * Timers are millisecond floats, monotonic while the process runs.
  */
@@ -135,3 +139,4 @@ class FlxTextProf
 		_out.flush();
 	}
 }
+#end

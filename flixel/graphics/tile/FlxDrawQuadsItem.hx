@@ -9,6 +9,9 @@ import flixel.math.FlxMatrix;
 import openfl.geom.ColorTransform;
 import openfl.display.ShaderParameter;
 import openfl.Vector;
+#if (cpp && sys && SEIUN_PROF)
+import flixel.system.FlxFrameProf;
+#end
 
 /**
  * Batched quad draw item.
@@ -306,6 +309,11 @@ class FlxDrawQuadsItem extends FlxDrawBaseItem<FlxDrawQuadsItem>
 
 		if (graphics == null || graphics.shader == null)
 			return;
+
+		#if (cpp && sys && SEIUN_PROF)
+		// Dev-only frame profiler; a static Bool check unless SEIUN_FRAME_PROF=1.
+		FlxFrameProf.addQuads(quadCount);
+		#end
 
 		var shader = shader != null ? shader : graphics.shader;
 		// A per-sprite custom shader cannot expand palette indices. Give it a

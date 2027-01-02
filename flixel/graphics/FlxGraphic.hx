@@ -327,6 +327,16 @@ class FlxGraphic implements IFlxDestroyable
 	public var isDumped(default, null):Bool = false;
 
 	/**
+	 * Whether the `BitmapData` of this graphic object has been loaded or not.
+	 */
+	public var isLoaded(get, never):Bool;
+
+	/**
+	 * Whether `destroy` was called on this graphic
+	 */
+	public var isDestroyed(get, never):Bool;
+
+	/**
 		Rect of the original atlas that the current (cropped) bitmap represents.
 		Set only by the lossless runtime atlas cropper; null for every other graphic.
 	**/
@@ -697,6 +707,40 @@ class FlxGraphic implements IFlxDestroyable
 	inline function get_canBeDumped():Bool
 	{
 		return assetsClass != null || assetsKey != null;
+	}
+
+	function get_isLoaded():Bool
+	{
+		return bitmap != null && !bitmap.rect.isEmpty();
+	}
+
+	function get_isDestroyed():Bool
+	{
+		// 5.6 checks `shader == null`, but the fork only declares `shader` in FLX_DRAW_QUADS
+		// builds; `_destroyed` is the fork's own "destroy actually ran" flag (destroy() is
+		// guarded by useCount and returns early when the graphic is still in use).
+		return _destroyed;
+	}
+
+	/**
+	 * Increments `useCount` by one.
+	 *
+	 * Compatibility with flixel 5.6. The engine's `GfxMemory`/`Paths` manage `useCount`
+	 * directly; these helpers go through the existing `useCount` setter so the
+	 * `destroyOnNoUse`/`persist` flow is unchanged.
+	 */
+	public function incrementUseCount():Void
+	{
+		useCount = useCount + 1;
+	}
+
+	/**
+	 * Decrements `useCount` by one, removing the graphic from the cache when it reaches zero
+	 * (same flow as assigning to `useCount`).
+	 */
+	public function decrementUseCount():Void
+	{
+		useCount = useCount - 1;
 	}
 
 	function get_useCount():Int

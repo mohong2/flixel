@@ -19,9 +19,36 @@ import haxe.xml.Access;
  */
 class FlxAtlasFrames extends FlxFramesCollection
 {
+	var usedGraphics:Array<FlxGraphic> = [];
+
 	public function new(parent:FlxGraphic, ?border:FlxPoint)
 	{
 		super(parent, FlxFrameCollectionType.ATLAS, border);
+	}
+
+	override public function destroy():Void
+	{
+		while (usedGraphics.length > 0)
+			usedGraphics.shift().decrementUseCount();
+
+		super.destroy();
+	}
+
+	/**
+	 * Parsing method for atlases generated from Aseprite's JSON export options. Note that Aseprite
+	 * and Texture Packer use the same JSON format, however this method honors frames' `duration`
+	 * whereas `fromTexturePackerJson` ignores it by default (for backwards compatibility reasons).
+	 *
+	 * @param   Source        The image source (can be `FlxGraphic`, `String`, or `BitmapData`).
+	 * @param   Description   Contents of JSON file with atlas description.
+	 *                        You can get it with `Assets.getText(path/to/description.json)`.
+	 *                        Or you can just a pass path to the JSON file in the assets directory.
+	 *                        You can also directly pass in the parsed object.
+	 * @return  Newly created `FlxAtlasFrames` collection.
+	 */
+	public static function fromAseprite(Source:FlxGraphicAsset, Description:FlxTexturePackerSource):FlxAtlasFrames
+	{
+		return fromTexturePackerJson(Source, Description, true);
 	}
 
 	/**
@@ -34,7 +61,7 @@ class FlxAtlasFrames extends FlxFramesCollection
 	 *                        You can also directly pass in the parsed object.
 	 * @return  Newly created `FlxAtlasFrames` collection.
 	 */
-	public static function fromTexturePackerJson(Source:FlxGraphicAsset, Description:FlxTexturePackerSource):FlxAtlasFrames
+	public static function fromTexturePackerJson(Source:FlxGraphicAsset, Description:FlxTexturePackerSource, useFrameDuration:Bool = false):FlxAtlasFrames
 	{
 		var graphic:FlxGraphic = FlxG.bitmap.add(Source, false);
 		if (graphic == null)
@@ -71,7 +98,7 @@ class FlxAtlasFrames extends FlxFramesCollection
 		{
 			for (frame in (cast data.frames : Array<Dynamic>))
 			{
-				texturePackerHelper(frame.filename, frame, frames);
+				texturePackerHelper(frame.filename, frame, frames, useFrameDuration);
 			}
 		}
 		// JSON-Hash
@@ -79,7 +106,7 @@ class FlxAtlasFrames extends FlxFramesCollection
 		{
 			for (frameName in Reflect.fields(data.frames))
 			{
-				texturePackerHelper(frameName, Reflect.field(data.frames, frameName), frames);
+				texturePackerHelper(frameName, Reflect.field(data.frames, frameName), frames, useFrameDuration);
 			}
 		}
 
@@ -93,7 +120,7 @@ class FlxAtlasFrames extends FlxFramesCollection
 	 * @param   FrameData   The TexturePacker data excluding "filename".
 	 * @param   Frames      The `FlxAtlasFrames` to add this frame to.
 	 */
-	static function texturePackerHelper(FrameName:String, FrameData:Dynamic, Frames:FlxAtlasFrames):Void
+	static function texturePackerHelper(FrameName:String, FrameData:Dynamic, Frames:FlxAtlasFrames, useFrameDuration:Bool = false):Void
 	{
 		var rotated:Bool = FrameData.rotated;
 		var name:String = FrameName;
@@ -112,7 +139,11 @@ class FlxAtlasFrames extends FlxFramesCollection
 			frameRect = FlxRect.get(FrameData.frame.x, FrameData.frame.y, FrameData.frame.w, FrameData.frame.h);
 		}
 
-		Frames.addAtlasFrame(frameRect, sourceSize, offset, name, angle);
+		var duration:Float = 0;
+		if (useFrameDuration && FrameData.duration != null)
+			duration = FrameData.duration / 1000;
+
+		Frames.addAtlasFrame(frameRect, sourceSize, offset, name, angle, false, false, duration);
 	}
 
 	/**
@@ -424,6 +455,42 @@ class FlxAtlasFrames extends FlxFramesCollection
 			atlasFrames.pushFrame(frame.setBorderTo(border));
 
 		return atlasFrames;
+	}
+
+	/**
+	 * Adds all of the frames from the specified collection.
+	 *
+	 * @param   collection     The frames to add. Note: calling destroy() on this collection
+	 *                         after it has been added can cause crashes.
+	 * @param   overwriteHash  If true, any new frames with matching names will replace old ones.
+	 */
+	public function addAtlas(collection:FlxAtlasFrames, overwriteHash:Bool = false):FlxAtlasFrames
+	{
+		for (frame in collection.frames)
+			pushFrame(frame, overwriteHash);
+
+		if (!usedGraphics.contains(collection.parent))
+		{
+			usedGraphics.push(collection.parent);
+			collection.parent.incrementUseCount();
+		}
+
+		return this;
+	}
+
+	/**
+	 * Creates a new `FlxAtlasFrames` instance with all the frames from this and the desired instance.
+	 *
+	 * Note: Calling `destroy` on either of these graphics after concatenating them may cause crashes.
+	 * @param   collection     The other frames to add.
+	 * @param   overwriteHash  If true, any new frames with matching names will replace old ones.
+	 */
+	public function concat(collection:FlxAtlasFrames, overwriteHash:Bool = false):FlxAtlasFrames
+	{
+		final newCollection = new FlxAtlasFrames(parent);
+		newCollection.addAtlas(this);
+		newCollection.addAtlas(collection, overwriteHash);
+		return newCollection;
 	}
 }
 

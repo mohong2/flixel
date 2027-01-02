@@ -74,6 +74,17 @@ class FlxFramesCollection implements IFlxDestroyable
 	}
 
 	/**
+	 * Whether the collection has frame with the specified name.
+	 *
+	 * @param   name   The name of the frame to find.
+	 * @return  Whether the collection has frame with the specified name.
+	 */
+	public function exists(name:String):Bool
+	{
+		return framesHash.exists(name);
+	}
+
+	/**
 	 * Finds frame in frames array by its index.
 	 *
 	 * @param   index   Index of the frame in the frames array.
@@ -166,16 +177,18 @@ class FlxFramesCollection implements IFlxDestroyable
 	 * @param   angle        Rotation of packed image (can be `0`, `90` or `-90`).
 	 * @param   flipX        If packed image should be horizontally flipped.
 	 * @param   flipY        If packed image should be vertically flipped.
+	 * @param   duration     The duration of this frame in seconds. If 0, the anim controller will decide the duration.
 	 * @return  Newly created and added frame object.
 	 */
 	public function addAtlasFrame(frame:FlxRect, sourceSize:FlxPoint, offset:FlxPoint, ?name:String, angle:FlxFrameAngle = 0, flipX:Bool = false,
-			flipY:Bool = false):FlxFrame
+			flipY:Bool = false, duration:Float = 0.0):FlxFrame
 	{
 		if (name != null && framesHash.exists(name))
 			return framesHash.get(name);
 
 		var texFrame:FlxFrame = new FlxFrame(parent, angle, flipX, flipY);
 		texFrame.name = name;
+		texFrame.duration = duration;
 		texFrame.sourceSize.set(sourceSize.x, sourceSize.y);
 		texFrame.offset.set(offset.x, offset.y);
 		texFrame.frame = checkFrame(frame, name);
@@ -184,6 +197,114 @@ class FlxFramesCollection implements IFlxDestroyable
 		offset = FlxDestroyUtil.put(offset);
 
 		return pushFrame(texFrame);
+	}
+
+	/**
+	 * Retrieves all frames with names starting with the specified prefix in an Array.
+	 *
+	 * @param   prefix  The name prefix to look for.
+	 */
+	public function getAllByPrefix(prefix:String):Array<FlxFrame>
+	{
+		var list:Array<FlxFrame> = new Array<FlxFrame>();
+		forEachByPrefix(prefix, function(frame:FlxFrame) { list.push(frame); }, false);
+		return list;
+	}
+
+	/**
+	 * Calls the given function on each frame whose name matches the specified prefix.
+	 *
+	 * @param   prefix        The name prefix to look for.
+	 * @param   func          Function to call for each matching frame.
+	 * @param   warnIfEmpty   Whether to log a warning if no frames with the prefix are found.
+	 */
+	public function forEachByPrefix(prefix:String, func:(FlxFrame)->Void, warnIfEmpty:Bool = true, ?warningMsg:String):Void
+	{
+		var warn:Bool = warnIfEmpty;
+		for (name in framesHash.keys())
+		{
+			if (name.indexOf(prefix) == 0)
+			{
+				warn = false;
+				func(framesHash.get(name));
+			}
+		}
+
+		if (warn)
+			FlxG.log.warn(warningMsg != null ? warningMsg : 'no frames found with the prefix "$prefix"');
+	}
+
+	/**
+	 * Sets the target frame's offset to the specified values.
+	 * If no frame with the specified name exists, a warning is logged.
+	 *
+	 * @param   name     The name of the frame.
+	 * @param   offsetX  The new horizontal offset of the frame.
+	 * @param   offsetY  The new vertical offset of the frame.
+	 */
+	public function setFrameOffset(name:String, offsetX:Float, offsetY:Float):Void
+	{
+		if (exists(name))
+			getByName(name).offset.set(offsetX, offsetY);
+		else
+			FlxG.log.warn('No frame called $name');
+	}
+
+	/**
+	 * Adjusts the target frame's offset by the specified values.
+	 * If no frame with the specified name exists, a warning is logged.
+	 *
+	 * @param   name     The name of the frame.
+	 * @param   offsetX  The horizontal adjustment added to the frame's current offset.
+	 * @param   offsetY  The vertical adjustment added to the frame's current offset.
+	 */
+	public function addFrameOffset(name:String, offsetX:Float, offsetY:Float):Void
+	{
+		if (exists(name))
+			getByName(name).offset.add(offsetX, offsetY);
+		else
+			FlxG.log.warn('No frame called $name');
+	}
+
+	/**
+	 * Sets all frames with the specified name prefix to the specified offset.
+	 *
+	 * @param   prefix       The prefix used to determine which frames are affected.
+	 * @param   offsetX      The new horizontal offset of the frame.
+	 * @param   offsetY      The new vertical offset of the frame.
+	 * @param   warnIfEmpty  Whether to log a warning if no frames with the prefix are found.
+	 */
+	public function setFramesOffsetByPrefix(prefix:String, offsetX:Float, offsetY:Float, warnIfEmpty:Bool = true):Void
+	{
+		forEachByPrefix(prefix, function(frame:FlxFrame) { frame.offset.set(offsetX, offsetY); }, warnIfEmpty);
+	}
+
+	/**
+	 * Adjusts all frames with the specified name prefix by the specified offset.
+	 *
+	 * @param   prefix       The prefix used to determine which frames are affected.
+	 * @param   offsetX      The horizontal adjustment added to the frame's current offset.
+	 * @param   offsetY      The vertical adjustment added to the frame's current offset.
+	 * @param   warnIfEmpty  Whether to log a warning if no frames with the prefix are found.
+	 */
+	public function addFramesOffsetByPrefix(prefix:String, offsetX:Float, offsetY:Float, warnIfEmpty:Bool = true):Void
+	{
+		forEachByPrefix(prefix, function(frame:FlxFrame) { frame.offset.add(offsetX, offsetY); }, warnIfEmpty);
+	}
+
+	/**
+	 * Sets the target frame's duration to the specified value.
+	 * If no frame with the specified name exists, a warning is logged.
+	 *
+	 * @param   name      The name of the frame.
+	 * @param   duration  The new duration of the frame.
+	 */
+	public function setFrameDuration(name:String, duration:Float):Void
+	{
+		if (exists(name))
+			getByName(name).duration = duration;
+		else
+			FlxG.log.warn('No frame called $name');
 	}
 
 	/**
@@ -212,13 +333,14 @@ class FlxFramesCollection implements IFlxDestroyable
 	/**
 	 * Helper method for a adding frame to the collection.
 	 *
-	 * @param   frameObj   Frame to add.
+	 * @param   frameObj       Frame to add.
+	 * @param   overwriteHash  If true, any new frames with matching names will replace old ones.
 	 * @return  Added frame.
 	 */
-	public function pushFrame(frameObj:FlxFrame):FlxFrame
+	public function pushFrame(frameObj:FlxFrame, overwriteHash:Bool = false):FlxFrame
 	{
 		var name:String = frameObj.name;
-		if (name != null && framesHash.exists(name))
+		if (name != null && framesHash.exists(name) && !overwriteHash)
 			return framesHash.get(name);
 
 		frames.push(frameObj);
